@@ -37,11 +37,11 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
       description={
         <>
           <dl className="mt-0 mb-3 flex flex-col gap-1">
-            <dt className="text-text-secondary">Fleet saved</dt>
+            <dt className="text-text-secondary">Saved in Fleet</dt>
             <dd className="m-0">
               <RecordValue type={type} content={content} prio={prio} />
             </dd>
-            <dt className="text-text-secondary">At Porkbun now</dt>
+            <dt className="text-text-secondary">Now at Porkbun</dt>
             <dd className="m-0">
               {outside.state === 'deleted' ? (
                 'Nothing'
@@ -65,15 +65,15 @@ export function OutsideChange({ record }: { record: ShownRecord }) {
           </dl>
           {record.isMachineName && outside.state === 'deleted' && (
             <p className="mt-0">
-              This is a name of a machine. If you keep it deleted, the next setup of the machine creates it again.
+              This is a machine&apos;s name. If you keep it deleted, the next setup of the machine creates it again.
             </p>
           )}
           <Space wrap>
             <Button size="small" onClick={() => void settle('keep')}>
-              Keep what is at Porkbun
+              Keep Porkbun&apos;s version
             </Button>
             <Button size="small" onClick={() => void settle('restore')}>
-              Put the value of Fleet back
+              Restore Fleet&apos;s version
             </Button>
           </Space>
         </>

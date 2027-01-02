@@ -8,7 +8,7 @@ import { markOf } from './observation';
 import { isOrder, isRuleOfUfw, isSame, placeRules } from './orderOfRules';
 
 const changedMeanwhile =
-  'This changed after the page was loaded, so nothing was accepted. Look at what is there now and choose again';
+  'This changed after the page was loaded, so nothing was accepted. Review the current findings and choose again';
 
 export const markOfDifference = ({ id, actual, state }: Pick<CheckDifference, 'id' | 'actual' | 'state'>) =>
   markOf(id, state === undefined ? actual : JSON.stringify([actual, state]));
@@ -39,7 +39,7 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
   return database.transaction(
     (transaction): ChangeResult => {
       const row = transaction.select().from(checkResult).where(findRow(checkResult, acceptance)).get();
-      if (!row) return { ok: false, problem: 'Fleet has no result of this check any more' };
+      if (!row) return { ok: false, problem: 'Fleet no longer has a result for this check' };
       const actual = readActual(row);
       const open = row.differences ?? [];
       const expectedRow = transaction.select().from(expectedState).where(findRow(expectedState, acceptance)).get();
@@ -143,7 +143,7 @@ export function startFirewallChecks(database: Database, machineId: string, actor
     recordEvent(transaction, {
       machineId,
       type: 'check_changed',
-      message: 'The firewall of this machine is checked from now on',
+      message: 'The firewall of this machine is now checked',
       actor,
     });
     return { ok: true };

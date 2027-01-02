@@ -12,7 +12,7 @@ const kindLabels: Record<GuestRow['kind'], { short: string; long: string }> = {
 /** The virtual machines and containers of a Proxmox node. Only the node is asked about them, and nothing can be changed. */
 export function GuestList({ machine: { guests, proxmox } }: { machine: MachinePage }) {
   if (!guests || !proxmox?.guestsReadAt)
-    return <Empty description="Not read yet. Fleet reads them once the node is set up" />;
+    return <Empty description="Not read yet. Fleet reads the guests once the node is set up" />;
   return (
     <>
       {proxmox.isOutdated && (
@@ -20,7 +20,7 @@ export function GuestList({ machine: { guests, proxmox } }: { machine: MachinePa
           type="warning"
           showIcon
           className="mb-4"
-          title={`Fleet could not read the guests of this node since ${proxmox.guestsReadAt}. The list may have changed`}
+          title={`Fleet has not been able to read the guests of this node since ${proxmox.guestsReadAt}. The list may be out of date`}
         />
       )}
       {guests.length === 0 ? (
@@ -70,7 +70,7 @@ function GuestDetails({ guest }: { guest: GuestRow }) {
       label: 'Addresses',
       children:
         addresses.length === 0
-          ? 'Not known. The node knows them when they are in the settings, or when the guest agent runs'
+          ? "Unknown. The node only knows the addresses if they are in the guest's settings or the guest agent is running"
           : addresses.map(({ address, networkInterface }) => (
               <div key={`${networkInterface} ${address}`}>
                 <CopyableAddress address={address} /> <span className="text-text-secondary">on {networkInterface}</span>

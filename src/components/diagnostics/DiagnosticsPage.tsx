@@ -27,7 +27,7 @@ import { RunDrawer } from './RunList';
 const viewLabels: { value: DiagnosticView; label: string }[] = [
   { value: 'tasks', label: 'Scheduled tasks' },
   { value: 'jobs', label: 'Jobs' },
-  { value: 'steps', label: 'Steps of jobs' },
+  { value: 'steps', label: 'Job steps' },
 ];
 const periodLabels: { value: DiagnosticPeriod; label: string }[] = [
   { value: 'day', label: '24 hours' },
@@ -126,18 +126,18 @@ export function DiagnosticsPage({ search, next, onSearch }: DiagnosticsPageProps
             />
             <label className="flex items-center gap-2">
               <Switch checked={perMachine} onChange={(chosen) => onSearch({ perMachine: chosen || undefined })} />
-              One row for each machine
+              One row per machine
             </label>
           </div>
           <DiagnosticsList rows={rows} perMachine={perMachine} hasWaiting={view !== 'steps'} onOpen={setOpened} />
           <Typography.Paragraph type="secondary">
-            A run counts in the time in which it started. Half of the runs took the median or less, and 95 of 100 the
-            value under 95%. Runs that were skipped or cancelled, that still go on or that ended because Fleet was
-            stopped count as runs, but not in the times. A job that was run again counts once, with its last try, and
-            the runs of a deleted machine are gone with it. The total time leaves out jobs that pause, because Fleet
-            does not record for how long. Of the tasks that run most often, Fleet keeps only the sums of each hour:
-            values with ≈ are at most 9% off, and how long they waited is not known. Runs of scheduled tasks are kept
-            for 90 days.
+            A run belongs to the period in which it started. Half of the runs took no longer than the median, and 95 out
+            of 100 no longer than the 95% value. Runs that were skipped or cancelled, are still running or ended because
+            Fleet was stopped count as runs, but are left out of the durations. A job that was run again counts once,
+            with its last attempt, and the runs of a deleted machine are deleted with it. The total time leaves out jobs
+            that pause, because Fleet does not record how long they paused. For frequent polls, such as{' '}
+            {taskDefinitions.pulse_read.title}, Fleet keeps only hourly totals: values marked ≈ are within 9%, and their
+            wait before start is not recorded. Runs of scheduled tasks are kept for 90 days.
           </Typography.Paragraph>
         </div>
       </Spin>

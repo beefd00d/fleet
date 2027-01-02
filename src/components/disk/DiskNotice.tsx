@@ -11,8 +11,8 @@ export function DiskNotice() {
         className="mb-4"
         type="error"
         showIcon
-        title="The disk of the central machine is full"
-        description="You can read everything, but Fleet cannot save changes, make backups or update itself. It continues by itself once there is space."
+        title="The disk of the Fleet host is full"
+        description="You can read everything, but Fleet cannot save changes, make backups or update itself. It resumes automatically once there is space."
       />
     );
   }
@@ -21,8 +21,8 @@ export function DiskNotice() {
       className="mb-4"
       type="warning"
       showIcon
-      title="The disk of the central machine is nearly full"
-      description="Free some space there. Without it, updates and backups of Fleet will stop, and then every change."
+      title="The disk of the Fleet host is nearly full"
+      description="Free up some space there. If it fills up, updates and backups of Fleet stop first, and then no change can be saved."
     />
   ) : null;
 }

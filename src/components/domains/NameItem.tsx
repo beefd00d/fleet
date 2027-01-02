@@ -32,7 +32,7 @@ export function NameItem({ domainName, entry, chosen }: NameItemProps) {
             <CopyableText text={name} />
           </strong>
           {reach === 'tailnet' && <Tag color="purple">Tailscale only</Tag>}
-          {isMachineName && <Tag>Name of the machine</Tag>}
+          {isMachineName && <Tag>Machine name</Tag>}
           {owner === 'external' && <Tag>Not managed</Tag>}
         </div>
         <div className="order-last flex w-full min-w-0 flex-wrap items-center gap-x-6 gap-y-1 md:order-none md:w-auto md:flex-1">

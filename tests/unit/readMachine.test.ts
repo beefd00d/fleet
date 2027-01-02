@@ -81,7 +81,7 @@ const saved = () => ({
 });
 
 describe('readMachine', () => {
-  it('sends its own fleet-audit and saves the whole answer with what Fleet takes from it', async () => {
+  it('sends its own fleet-audit and saves the whole response with what Fleet takes from it', async () => {
     answerWithAudit();
     const { access } = saved();
     expect(await read()).toBeUndefined();
@@ -121,7 +121,7 @@ describe('readMachine', () => {
     ],
     ['the machine does not answer', 'echo "ssh: connect to host: No route to host" >&2; exit 255', 'No route to host'],
     ['the host key is another one', 'echo "Host key verification failed." >&2; exit 255', 'Host key verification'],
-    ['the answer is no audit', 'echo "{}"', 'does not know'],
+    ['the answer is no audit', 'echo "{}"', 'does not recognize'],
   ])('changes nothing that is saved when %s', async (_, script, problem) => {
     answerWithAudit();
     await read();
@@ -144,7 +144,7 @@ describe('readMachine', () => {
       await vi.waitFor(() => expect(existsSync(join(fakes, 'asked'))).toBe(true));
       database.insert(job).values({ type: 'lock_down_machine', machineId, status, startedAt: new Date() }).run();
       writeFileSync(join(fakes, 'go'), '');
-      expect(await reading).toMatchObject({ skipped: expect.stringContaining('A job worked') as string });
+      expect(await reading).toMatchObject({ skipped: expect.stringContaining('A job ran') as string });
       expect(saved()).toEqual(before);
       expect(database.select().from(taskRequest).all()).toMatchObject([{ machineId, taskKey: 'full_check' }]);
     },
@@ -153,7 +153,7 @@ describe('readMachine', () => {
   it('stops a machine that sends a line without an end, and keeps nothing of it', async () => {
     answerWith('exec tr "\\\\0" x < /dev/zero');
     const before = saved();
-    await expect(read()).rejects.toThrow('atlas: The answer is too long');
+    await expect(read()).rejects.toThrow('atlas: The output is too long');
     expect(saved()).toEqual(before);
   });
 

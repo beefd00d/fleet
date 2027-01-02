@@ -52,10 +52,10 @@ export function groupRules(rules: readonly UfwRule[]): { mark: string; rules: Uf
 }
 
 const verbs: Readonly<Record<string, string>> = {
-  allow: 'Lets in',
-  limit: 'Lets in, but not too often from one address,',
+  allow: 'Allows',
+  limit: 'Allows, with a rate limit per address,',
   deny: 'Drops',
-  reject: 'Refuses',
+  reject: 'Rejects',
 };
 
 function describePort({ protocol, to_port: port, to_application: application }: UfwRule): string {
@@ -75,15 +75,15 @@ export function describeInWords([rule, ...others]: UfwRule[]): string {
   const isWayIn = rule.direction === 'in';
   const verb = isWayIn
     ? (verbs[rule.action] ?? rule.action)
-    : `${rule.direction === 'out' ? 'On the way out' : 'Passed on to another network'}: ${rule.action}`;
-  const network = rule.interface_in === tailnetInterface ? 'the tailnet' : `the network card ${rule.interface_in}`;
+    : `${rule.direction === 'out' ? 'Outgoing' : 'Forwarded to another network'}: ${rule.action}`;
+  const network = rule.interface_in === tailnetInterface ? 'the tailnet' : `the network interface ${rule.interface_in}`;
   return [
     verb,
     describePort(rule),
     rule.interface_in && isFromEverywhere ? `from ${network}` : `from ${from}`,
     ...(rule.interface_in && !isFromEverywhere ? [`on ${network}`] : []),
-    ...(rule.from_port === 'any' ? [] : [`and its port ${rule.from_port}`]),
-    ...(rule.from_application ? [`and its application ${rule.from_application}`] : []),
+    ...(rule.from_port === 'any' ? [] : [`and source port ${rule.from_port}`]),
+    ...(rule.from_application ? [`and source application ${rule.from_application}`] : []),
     ...(isEverywhere(rule.to_address) ? [] : [`to ${rule.to_address}`]),
     ...(rule.interface_out ? [`out on ${rule.interface_out}`] : []),
     ...(rule.log ? ['and logs it'] : []),
@@ -160,7 +160,7 @@ function findWhoGetsInOver(
       isEverywhere(rule.from_address) && rule.interface_in
         ? rule.interface_in === tailnetInterface
           ? 'the tailnet'
-          : `the network card ${rule.interface_in}`
+          : `the network interface ${rule.interface_in}`
         : rule.from_address,
     );
   }

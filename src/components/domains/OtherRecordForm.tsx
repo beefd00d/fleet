@@ -129,8 +129,8 @@ export function RecordDialog({ domain, record, isGone = false, isOpen, onClose, 
           className="mb-4"
           type="warning"
           showIcon
-          title="This record was deleted meanwhile, or cannot be edited here any more"
-          description="It cannot be saved. What you have entered is still here, so that you can copy it."
+          title="This record has been deleted in the meantime, or can no longer be edited here"
+          description="It cannot be saved. Your input is still here, so you can copy it."
         />
       )}
       <Form
@@ -185,7 +185,7 @@ export function RecordDialog({ domain, record, isGone = false, isOpen, onClose, 
               validator: (_, text: string | undefined) =>
                 isRecordContent(type, (text ?? '').trim())
                   ? Promise.resolve()
-                  : Promise.reject(new Error(`This is no value for a record of type ${type}`)),
+                  : Promise.reject(new Error(`This is not a valid ${type} value`)),
             },
           ]}
         >
@@ -198,8 +198,8 @@ export function RecordDialog({ domain, record, isGone = false, isOpen, onClose, 
         )}
         <Form.Item
           name="ttl"
-          label="Time to live, in seconds"
-          extra="How long others may keep the answer. A change takes up to this long to reach everyone."
+          label="TTL (time to live), in seconds"
+          extra="How long resolvers may cache the record. A change takes up to this long to reach everyone."
           rules={[{ required: true, message: 'Enter a number' }]}
         >
           <InputNumber min={shortestTtlSeconds} max={longestTtlSeconds} precision={0} />

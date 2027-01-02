@@ -16,7 +16,7 @@ export function PollChart({ request }: { request: PollPointsRequest }) {
   const measured = data.parts.filter(
     ({ slowestSucceeded, slowestFailed }) => slowestSucceeded !== null || slowestFailed !== null,
   );
-  if (measured.length === 0) return <div className="text-text-secondary">No finished runs to draw in this time</div>;
+  if (measured.length === 0) return <div className="text-text-secondary">No finished runs in this period</div>;
   return <PartsChart data={data} parts={measured} />;
 }
 
@@ -58,8 +58,10 @@ function PartsChart({
           lines: [
             `${countOf(part.runs, 'run')}, ${part.failed} failed`,
             ...(part.median === null ? [] : [`Median ${approximately(formatDuration(part.median))}`]),
-            ...(part.slowestSucceeded === null ? [] : [`Slowest ${formatDuration(part.slowestSucceeded)}`]),
-            ...(part.slowestFailed === null ? [] : [`Slowest that failed ${formatDuration(part.slowestFailed)}`]),
+            ...(part.slowestSucceeded === null
+              ? []
+              : [`Slowest successful run ${formatDuration(part.slowestSucceeded)}`]),
+            ...(part.slowestFailed === null ? [] : [`Slowest failed run ${formatDuration(part.slowestFailed)}`]),
           ],
         };
       }}
@@ -99,14 +101,11 @@ function PartsChart({
       ]}
     >
       <div className="mt-1 flex flex-wrap gap-x-4 gap-y-1 text-xs text-text-secondary">
-        <LegendEntry sign={<span className="inline-block h-0.5 w-4 bg-text" />}>
-          Median of those that succeeded
-        </LegendEntry>
-        <LegendEntry sign={<span className={succeededMark} />}>Slowest that succeeded</LegendEntry>
-        <LegendEntry sign={<span className={failedMark} />}>Slowest that failed</LegendEntry>
+        <LegendEntry sign={<span className="inline-block h-0.5 w-4 bg-text" />}>Median of successful runs</LegendEntry>
+        <LegendEntry sign={<span className={succeededMark} />}>Slowest successful run</LegendEntry>
+        <LegendEntry sign={<span className={failedMark} />}>Slowest failed run</LegendEntry>
         <span>
-          This task runs so often that Fleet keeps only the sums of each hour and no list of single runs. Each mark is
-          for {partText}.
+          This task runs so often that Fleet keeps only hourly totals and no list of runs. Each mark covers {partText}.
         </span>
       </div>
     </TimeChart>

@@ -7,7 +7,7 @@ const longestProductName = 200;
 
 export const countryCodeSchema = z
   .string()
-  .regex(/^[A-Z]{2}$/, 'Use the two capital letters of the country, such as US');
+  .regex(/^[A-Z]{2}$/, 'Use the two-letter country code in capitals, such as US');
 
 const cityNameSchema = z.string().trim().min(1, 'Enter the city').max(longestPlaceName);
 const regionSchema = z

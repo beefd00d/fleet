@@ -12,14 +12,14 @@ const fields = [
     label: 'Machines at the same time',
     bounds: machinesAtOnce,
     meaning:
-      'On how many machines scheduled tasks work at once, such as the full check. With more, a round over all machines ends sooner, and Fleet needs more memory. When the wait is often for a free place, raise it.',
+      'How many machines scheduled tasks, such as the full check, run on at once. With a higher number, a pass over all machines finishes sooner, but Fleet needs more memory. Raise it if tasks often wait for a free slot.',
   },
   {
     name: 'jobsAtOnce',
     label: 'Jobs at the same time',
     bounds: jobsAtOnce,
     meaning:
-      'How many setups and other jobs run at once, never two on one machine. Each needs about 150 MB of memory on the machine that Fleet runs on.',
+      'How many setups and other jobs run at once, but never two on the same machine. Each needs about 150 MB of memory on the Fleet host.',
   },
 ] as const;
 
@@ -34,7 +34,7 @@ export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
       toValue={toNumbers}
       schema={workLimitsSchema}
       save={(data) => changeWorkLimits({ data })}
-      success="Saved. It holds from now on, without a restart"
+      success="Saved. It takes effect immediately, without a restart"
     >
       <div className="grid gap-x-8 md:grid-cols-2">
         {fields.map(({ name, label, bounds, meaning }) => (
@@ -42,7 +42,7 @@ export function WorkLimitsCard({ limits }: { limits: WorkLimits }) {
             key={name}
             name={name}
             label={label}
-            extra={`${meaning} From ${bounds.lowest} to ${bounds.highest}, at first ${bounds.first}.`}
+            extra={`${meaning} From ${bounds.lowest} to ${bounds.highest}, ${bounds.first} by default.`}
             rules={[numberRule(workLimitsSchema.shape[name])]}
           >
             <Input inputMode="numeric" autoComplete="off" className="max-w-40" />

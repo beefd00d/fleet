@@ -1,5 +1,5 @@
 import { Card, Empty, Typography } from 'antd';
-import type { RunningAtOnce, RunningGroup, TimeAxis } from '../../../shared';
+import { taskDefinitions, type RunningAtOnce, type RunningGroup, type TimeAxis } from '../../../shared';
 import { makeScale } from '../../common/chartScale';
 import { LinkedText } from '../../common/LinkedText';
 import { drawingHeight, drawingWidth, placeTime, TimeChart } from '../../common/TimeChart';
@@ -11,9 +11,9 @@ const groups = [
     key: 'machines',
     title: 'Scheduled tasks on machines',
     nothingRan: 'No scheduled task ran on a machine',
-    waiting: 'Waiting for a free place',
-    nobodyWaited: 'No task waited for a free place',
-    describeWaiting: (count: number) => `Up to ${countOf(count, 'task')} waited for a free place`,
+    waiting: 'Waiting for a free slot',
+    nobodyWaited: 'No task waited for a free slot',
+    describeWaiting: (count: number) => `Up to ${countOf(count, 'task')} waited for a free slot`,
   },
   {
     key: 'jobs',
@@ -36,7 +36,7 @@ export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
         <>
           <div className="mb-4">
             <LinkedText
-              text={`The pale area is the most at the same moment within each ${formatDuration(partMilliseconds)}, and the strong one the average. The line is the limit under Settings > General. A high pale area over a low strong one means that the peaks were short. When work often waits while the limit is reached for long, a higher limit helps.`}
+              text={`The light area shows the highest number at once within each ${formatDuration(partMilliseconds)}, and the dark area the average. The dashed line is the limit from Settings > General. A high light area above a low dark area means short peaks. If work often waits and the limit is reached for long periods, a higher limit helps.`}
             />
           </div>
           <div className="grid gap-x-10 gap-y-8 lg:grid-cols-2">
@@ -47,14 +47,15 @@ export function RunningAtOnceCharts({ running }: { running: RunningAtOnce }) {
           <Typography.Paragraph type="secondary" className="mt-6 mb-0">
             {recordedSince && `There are no records from before ${recordedSince}. `}
             {limitsChanged && `The limits were last changed on ${limitsChanged}. The lines show the current ones. `}
-            Left out: tasks of Fleet itself, such as Read Pulse, which count against no limit, jobs that pause, such as
-            benchmarks and pointing a name, because Fleet does not record when they had a place, and tasks that are
-            waiting now. Fleet records how long a task waited for a place but not when, so the wait is drawn right
-            before the start, and can have been earlier. A run that was interrupted counts only at its start.
+            Not shown: tasks of Fleet itself, such as {taskDefinitions.pulse_read.title}, which do not count toward a
+            limit; jobs that pause, such as benchmarks and pointing a name, because Fleet does not record when they used
+            a slot; and tasks that are waiting now. Fleet records how long a task waited for a slot, but not when. The
+            wait is drawn directly before the start, but may have been earlier. An interrupted run counts only at its
+            start.
           </Typography.Paragraph>
         </>
       ) : (
-        <Empty description="No runs in this time" />
+        <Empty description="No runs in this period" />
       )}
     </Card>
   );
@@ -71,7 +72,7 @@ function GroupChart({ group, numbers, running }: GroupChartProps) {
   const pausedJobs = group.key === 'jobs' ? running.pausedJobs : 0;
   const { limit, highestRunning, highestWaiting, timeAtLimit, shareAtLimit, waitingKnownSince } = numbers;
   const describeWaiting = () => {
-    if (!isWaitingKnown) return 'Waiting was not recorded in this time';
+    if (!isWaitingKnown) return 'Waiting was not recorded in this period';
     return highestWaiting > 0 ? group.describeWaiting(highestWaiting) : group.nobodyWaited;
   };
   const isWaitingKnown = numbers.waiting.some((count) => count !== null);

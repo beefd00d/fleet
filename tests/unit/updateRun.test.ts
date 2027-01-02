@@ -181,7 +181,7 @@ describe('updates on several machines', () => {
     expect(runOf(jobId)?.machines[1]?.note).toContain('Another program');
     const page = readJob(database, jobId, settings);
     expect(page).toMatchObject({ state: 'failed', canRunAgain: true });
-    expect(page?.steps[0]?.note).toContain('did not start with the other 1');
+    expect(page?.steps[0]?.note).toContain('did not start the other 1');
     expect(childOf(dune)).toBeUndefined();
     expect(listMachineUpdates(database, settings).run?.jobId).toBe(jobId);
 
@@ -194,8 +194,8 @@ describe('updates on several machines', () => {
 
   it.each([
     ['a check finds something new', (id: string) => void addFinding(id, 'new'), 'found a new problem: '],
-    ['the full check fails', (id: string) => addFullCheck(id, 'failed'), 'did not work'],
-    ['no full check comes', () => pass(21 * minute), 'No full check'],
+    ['the full check fails', (id: string) => addFullCheck(id, 'failed'), 'The full check after the updates failed'],
+    ['no full check comes', () => pass(21 * minute), 'No full check finished'],
   ])('stop when %s after the updates', async (_, happen, reason) => {
     const [atlas, cobalt] = [addManaged('atlas'), addManaged('cobalt')];
     const jobId = started([atlas, cobalt]);
@@ -310,7 +310,7 @@ describe('updates on several machines', () => {
     database.update(job).set({ status: 'failed', finishedAt: new Date() }).run();
     const jobId = started([atlas]);
     await look();
-    expect(runOf(jobId)?.machines[0]?.note).toContain('until a full check has seen cobalt');
+    expect(runOf(jobId)?.machines[0]?.note).toContain('Waiting for a full check of cobalt');
     expect(childOf(atlas)).toBeUndefined();
   });
 

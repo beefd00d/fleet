@@ -46,13 +46,14 @@
 - **Schedules are kept in UTC.** You still see and enter them in your timezone. Summer time now moves the time that a card shows by an hour: 08:00 in winter is 09:00 in summer. A cron expression is in UTC. Your schedules are converted once, and
   an event names each one that has no exact form in UTC. The first schedules are at their times of winter.
 - **A schedule can be on the last day of the month.**
-- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. See Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
-- **Graphs on Settings > Diagnostics** for the last 24 hours, 7, 30 or 90 days: which tasks and jobs take the most time in total, which take long each time, and how much runs and waits at once against your limits. Press a bar to see its work in the table, and a row to see since when it is slower. The tasks that run every 30 seconds to 5 minutes, such as reading Pulse, are counted from this update on, as sums for each hour.
+- **Where Fleet names one of its pages, the name is a link,** such as in "Pulse is not set up. Connect it in Settings > Integrations". This also works in messages, in the output of a job, for the tabs of a machine, and for the pages of Settings in the guides.
+- **All texts are reworded** in plain, consistent English. The machine that Fleet runs on is now called the **Fleet host**.
+- **Graphs on Settings > Diagnostics** for the last 24 hours, 7, 30 or 90 days: which tasks and jobs take the most time in total, which take long each time, and how much runs and waits at once compared with your limits. Select a bar to show its work in the table, and a row to see when it became slower. Frequent polls, such as reading Pulse, are counted from this update on, as hourly totals.
 
 ## To do by hand
 
-- **Press Bring it to the machine** on the tab Updates of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
-- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Updates of packages cannot open SSH" names these machines.
+- **Press Apply to the machine** on the Updates tab of each machine that installs its updates at a set time. Until then it does so at the old time, and the tab says so.
+- **Set up each machine whose public SSH is closed once more,** or run `install.sh` again on the machine that Fleet runs on. Until then the nightly updates there can still load a line that waits in the files of UFW. The check "Package updates cannot open SSH" names these machines.
 - **Let jobs that wait in the queue end before you update.** A login that waits with such a job is lost during the update. The
   job then fails and says that it needs the login. Press **Run again** and enter it once more.
 - **Run `install.sh` again on the machine that Fleet runs on,** or its tab Hardware stays empty. Its `fleet-audit` has to be the new one.

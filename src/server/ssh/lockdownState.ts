@@ -103,8 +103,8 @@ export function findOpenings(
 export const describePort = ({ host, port }: PublicPort) => `port ${port} of ${host}`;
 
 export const describeRefusals = (ports: PublicPort[]) =>
-  `Connections from outside to ${ports.map(describePort).sort().join(' and ')} were refused, so something answers there: ` +
-  'either the firewall lets them through to a machine where nothing listens, or a firewall refuses them itself. Fleet cannot tell which.';
+  `Connections from outside to ${ports.map(describePort).sort().join(' and ')} were refused, so something responds there: ` +
+  'either the firewall lets them through to a machine where nothing is listening, or a firewall rejects them itself. Fleet cannot tell which.';
 
 export const hiddenRuleAdvice =
   'A rule that Fleet did not find lets the internet in. "sudo ufw status" and /etc/ufw/before.rules on the machine can show it.';
@@ -130,7 +130,7 @@ export function explainOpenings({
   }
   if (openings.length > 0) {
     problems.push(
-      `The firewall lets SSH in with these rules, now or after its next start: ${openings.join('; ')}. Remove them where they were made, such as with ` +
+      `The firewall lets SSH in with these rules, now or after its next start: ${openings.join('; ')}. Remove them where they were created, for example with ` +
         '"sudo ufw delete" or in /etc/ufw/before.rules and /etc/ufw/before6.rules, then close public SSH again.',
     );
   }

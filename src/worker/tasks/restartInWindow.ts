@@ -12,7 +12,7 @@ export const restartInWindow: MachineTask = ({ database, settings, machineId }) 
       (transaction): TaskOutcome => {
         const until = findOpenWindowEnd(readSchedule(transaction, 'restart_window', machineId), new Date());
         if (!until) return { skipped: 'The window is closed' };
-        if (hasRestartAhead(transaction, machineId)) return { skipped: 'A restart waits or runs already' };
+        if (hasRestartAhead(transaction, machineId)) return { skipped: 'A restart is already waiting or running' };
         // A check that is about to look can still change the answer.
         const refusal = isCheckAhead(transaction, machineId)
           ? null

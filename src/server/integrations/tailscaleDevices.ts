@@ -69,7 +69,7 @@ function describeDevice(device: Device): ExternalItem {
     Note: device.isExternal
       ? 'Shared with you from another tailnet'
       : device.authorized === false
-        ? 'Waits for your approval in Tailscale'
+        ? 'Waiting for your approval in Tailscale'
         : null,
   };
   return {
@@ -109,10 +109,12 @@ export function createTailscaleIntegration({
     const { success, data, error } = answerSchema.safeParse(await tailscale.listDevices());
     if (!success) {
       const field = error.issues[0]?.path.join('.');
-      throw new TailscaleError(`Tailscale gave an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
+      throw new TailscaleError(
+        `Tailscale sent a response that Fleet does not recognize${field ? `, at ${field}` : ''}`,
+      );
     }
     // Fleet's own machine is always there. Taken as it is, an empty list would remove every device.
-    if (data.devices.length === 0) throw new TailscaleError('Tailscale gave an empty list of devices');
+    if (data.devices.length === 0) throw new TailscaleError('Tailscale sent an empty device list');
     return data.devices;
   };
   const askAgain = async (signal: AbortSignal): Promise<Device[]> => {

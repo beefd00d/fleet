@@ -57,7 +57,7 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await expect(rows).toHaveCount(1);
   await expect(rows).toContainText('Full setup check');
 
-  await page.getByRole('switch', { name: 'One row for each machine' }).click();
+  await page.getByRole('switch', { name: 'One row per machine' }).click();
   await expect(rows).toHaveCount(2);
   if (isPhone(project.name)) {
     await page.getByRole('combobox', { name: 'Sort' }).click();
@@ -78,7 +78,7 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await rows.first().getByRole('button', { name: 'Full setup check' }).click();
   const runs = page.getByRole('dialog');
   await expect(runs).toContainText('Took 7.0 s, waited 5.0 s');
-  await expect(runs).toContainText('Other machines had all the places: 5.0 s');
+  await expect(runs).toContainText('Other machines were using all slots: 5.0 s');
   await expect(runs).toContainText('login 900 ms, reading 2.1 s, saving 8 ms, answer 32.0 kB');
   await expectReadableText(page);
   await takeScreenshot(page, 'diagnostics-runs');
@@ -92,7 +92,7 @@ test('shows how long tasks took and waited, for each machine and run by run', as
   await expect(rows).toHaveCount(1);
   await page.getByRole('radiogroup', { name: 'What to show' }).getByText('Jobs', { exact: true }).click();
   await expect(rows).toHaveCount(0);
-  await expect(page.getByText('No runs in this time').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('No runs in this period').filter({ visible: true })).toBeVisible();
 });
 
 /** Runs of some days, of which the quick check takes the most time in total and the setup the most each time. */
@@ -188,7 +188,7 @@ test('draws which work takes time, how much runs at once and when one became slo
 
   const onMachines = page.getByRole('figure', { name: 'Scheduled tasks on machines' });
   await expect(onMachines.getByRole('img')).toHaveAccessibleName(
-    /At most 4 at once, with a limit of 4\. The limit was reached for .+ of the time\. Up to \d+ tasks? waited for a free place/,
+    /At most 4 at once, with a limit of 4\. The limit was reached for .+ of the time\. Up to \d+ tasks? waited for a free slot/,
   );
   await expect(onMachines.getByText('Limit 4', { exact: true })).toBeVisible();
   const jobs = page.getByRole('figure', { name: 'Jobs', exact: true });
@@ -227,9 +227,9 @@ test('draws which work takes time, how much runs at once and when one became slo
   await rows.getByRole('button', { name: 'Quick check' }).click();
   const runs = page.getByRole('dialog').getByRole('figure', { name: 'Duration over time' });
   await expect(runs.getByRole('img')).toHaveAccessibleName(/835 finished runs, 2\d failed\. Slowest: 1 min 5 s on /);
-  await expect(runs).toContainText('Too many to draw them all');
+  await expect(runs).toContainText('Too many runs to show them all');
   await expect(runs.locator('.border-error').nth(1)).toBeVisible();
-  await expect(runs).toContainText('Waited before (seconds)');
+  await expect(runs).toContainText('Wait before start (seconds)');
   await runs.getByRole('slider').focus();
   await page.keyboard.press('End');
   await expect(runs.getByRole('slider')).toContainText(/Took |Waited /);
@@ -248,7 +248,7 @@ test('shows the hours of a poll, and the old numbers while it reads another peri
   await expect(totals.getByRole('button', { name: 'Read Pulse' })).toContainText('8,640 runs');
   await expect(typical.getByRole('button', { name: 'Read Pulse' })).toContainText('≈');
   await expect(
-    page.getByText(/Tasks that run as often as every 30 seconds, such as Read Pulse, are counted since/),
+    page.getByText(/Frequent polls, such as Read Pulse and Read Tailscale, are counted since/),
   ).toBeVisible();
 
   let letThrough = () => undefined as void;
@@ -278,7 +278,7 @@ test('shows the hours of a poll, and the old numbers while it reads another peri
   await expect(hours.getByRole('img')).toHaveAccessibleName(
     /8,640 runs, 1\d failed\. Slowest: 1\.1 s within 1 h from /,
   );
-  await expect(hours).toContainText('no list of single runs');
+  await expect(hours).toContainText('no list of runs');
   await expect(drawer.getByRole('list', { name: 'Runs' })).toHaveCount(0);
   await hours.getByRole('slider').focus();
   await page.keyboard.press('ArrowLeft');
@@ -291,7 +291,7 @@ test('shows the hours of a poll, and the old numbers while it reads another peri
 test('says so when there is nothing to draw', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
   await openPage(page, `${address}/settings/diagnostics?period=day`);
-  await expect(page.getByText('No finished runs in this time').filter({ visible: true })).toBeVisible();
-  await expect(page.getByText('No successful runs in this time').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('No finished runs in this period').filter({ visible: true })).toBeVisible();
+  await expect(page.getByText('No successful runs in this period').filter({ visible: true })).toBeVisible();
   await expectNoSidewaysScrolling(page);
 });

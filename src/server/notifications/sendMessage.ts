@@ -79,7 +79,7 @@ export async function sendMessage(
     ? post(request, signal)
     : {
         status: 'failed',
-        problem: 'The address has a form that Fleet does not know',
+        problem: 'Fleet does not recognize the format of the address',
         pauseMilliseconds: null,
         blame: 'target',
       };
@@ -171,7 +171,7 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
         wasConnected
           ? {
               status: 'unknown',
-              problem: 'There was no answer in time, so Fleet does not know whether the message arrived',
+              problem: 'There was no response in time, so Fleet does not know whether the message arrived',
             }
           : fail('The server cannot be reached'),
       );
@@ -193,7 +193,7 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
         wasConnected
           ? {
               status: 'unknown',
-              problem: 'The connection ended without an answer, so Fleet does not know whether the message arrived',
+              problem: 'The connection ended without a response, so Fleet does not know whether the message arrived',
             }
           : fail(describeConnectionProblem(error)),
       ),
@@ -204,17 +204,17 @@ function post({ address, content }: PostRequest, signal: AbortSignal | undefined
       if (status >= firstSuccess && status < firstRedirect) return { status: 'delivered' };
       if (status >= firstRedirect && status < firstRefusal) {
         return fail(
-          `The server answered with a redirect (HTTP ${status}), which Fleet does not follow. Enter the address that it leads to`,
+          `The server responded with a redirect (HTTP ${status}), which Fleet does not follow. Enter the address that it points to`,
         );
       }
       if (answersOfProxies.includes(status)) {
         return {
           status: 'unknown',
-          problem: `A server in between had no answer in time (HTTP ${status}), so Fleet does not know whether the message arrived`,
+          problem: `A server in between got no response in time (HTTP ${status}), so Fleet does not know whether the message arrived`,
         };
       }
       if (status !== tooManyRequests) {
-        return fail(`The server answered with HTTP ${status}`, {
+        return fail(`The server responded with HTTP ${status}`, {
           blame: refusalsOfMessage.includes(status) ? 'message' : 'unclear',
         });
       }
@@ -236,8 +236,8 @@ const unknownNames: readonly (string | undefined)[] = ['ENOTFOUND', 'EAI_AGAIN']
 
 /** The message of the error has the name of the server in it, so only its code is used. */
 export function describeConnectionProblem({ code }: NodeJS.ErrnoException): string {
-  if (unknownNames.includes(code)) return 'The name of the server is not found in DNS';
-  if (code === 'ECONNREFUSED') return 'The server refuses the connection';
+  if (unknownNames.includes(code)) return 'The server name was not found in DNS';
+  if (code === 'ECONNREFUSED') return 'The server refused the connection';
   if (code?.startsWith('ERR_TLS') || code?.includes('CERT') || code?.includes('SSL')) {
     return `The server has no valid certificate (${code})`;
   }

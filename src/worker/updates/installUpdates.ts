@@ -177,13 +177,13 @@ async function follow(context: JobContext, wayIn: WayIn): Promise<Look> {
       if (!look.isRunning) return look;
     } else if (Date.now() - lastAnswer > longestSilenceMilliseconds) {
       throw new StepFailure(
-        'The machine has not answered for 5 minutes. The installation goes on there by itself. Run this job again to see how it ended',
+        'The machine has not responded for 5 minutes. The installation continues there on its own. Run this job again to see how it ended',
         'no_answer',
       );
     }
     if (Date.now() > until) {
       throw new StepFailure(
-        'The installation has not ended after 90 minutes. It goes on on the machine. Look at it there',
+        'The installation has not finished after 90 minutes. It is still running on the machine. Check it there',
       );
     }
     await wait(lookMilliseconds, undefined, { signal });
@@ -201,8 +201,8 @@ async function start(context: JobContext, wayIn: WayIn, scope: UpdateScope) {
     }
     context.log(
       isBusy
-        ? 'An installation that Fleet started before still runs. Waiting for its end'
-        : 'This is how the last installation ended, which nobody has read yet',
+        ? 'An earlier installation started by Fleet is still running. Waiting for it to finish'
+        : 'This is the result of the last installation, which had not been read yet',
     );
     const look = await follow(context, wayIn);
     await saveInstalled(context, wayIn, look);
@@ -238,13 +238,13 @@ function explainResult({ result }: Look) {
     return `Another program installed packages for longer than ${lockSeconds / 60} minutes. Nothing was changed. Try again later`;
   }
   if (kind === 'full') {
-    return `The disk of the machine is almost full: ${details[1]} MB are free in ${details[0]}. Nothing was changed. Make room first`;
+    return `The disk of the machine is almost full: ${details[1]} MB are free in ${details[0]}. Nothing was changed. Free up space first`;
   }
   if (kind === 'opening') {
-    return `A package can make UFW load its files, and ${describeOpening(details.join(' '))}. Nothing was changed, because this machine lacks the part of Fleet that keeps such a load from happening. The next run of its setup or of a change of its firewall installs it`;
+    return `A package can make UFW load its files, and ${describeOpening(details.join(' '))}. Nothing was changed, because this machine does not have the part of Fleet that prevents such a load. The next setup run or firewall change on it installs that part`;
   }
   if (kind !== 'ended') {
-    return 'The installation was cut off, such as by a restart of the machine. Run this job again: it first repairs what is half done';
+    return 'The installation was interrupted, for example by a restart of the machine. Run this job again: it first repairs what was left unfinished';
   }
   return details[0] === '0' ? null : 'Not all updates could be installed. The output has the reason';
 }
@@ -272,7 +272,7 @@ const install: Step = async (context) => {
       await start(context, wayIn, scope);
       return await follow(context, wayIn);
     } catch (error) {
-      if (signal.aborted) log('What was started on the machine goes on there, because dpkg must not be cut off');
+      if (signal.aborted) log('What was started on the machine continues there, because dpkg must not be interrupted');
       throw error;
     }
   }
@@ -291,9 +291,9 @@ function describeEnd({ facts }: Look, changedCount: number, scope: UpdateScope):
   return [
     changedCount === 0 ? 'There was nothing to install' : `${countPackages(changedCount)} updated`,
     facts.includes('lists') && 'Not all package lists could be refreshed, so more updates can be waiting',
-    missed.length > 0 && `Still waiting, for a reason that the output can have: ${listNames(missed)}`,
+    missed.length > 0 && `Still waiting. The output may show why: ${listNames(missed)}`,
     leftOut.length > 0 &&
-      `Left out, because they interrupt more: ${listNames(leftOut)}. "Install all updates" takes them in`,
+      `Skipped, because they are more disruptive: ${listNames(leftOut)}. "Install all updates" includes them`,
     held.length > 0 && `Held back on the machine: ${listNames(held)}`,
     opening !== undefined && `UFW did not load its files with them, because ${describeOpening(opening)}`,
     facts.includes('restart') && 'The machine needs a restart, and Fleet has not restarted it',

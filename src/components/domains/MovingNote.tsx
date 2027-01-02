@@ -27,8 +27,8 @@ export function MovingNote({
               : `Stop anything that writes data on ${from} before the switch.`}
           </span>
           <span>
-            Some visitors keep reaching {from} until their DNS expires, so keep the service running there for at least
-            an hour.
+            Some visitors keep reaching {from} until their cached DNS records expire, so keep the service running there
+            for at least an hour.
           </span>
           <GuideLink to={guideLinks.movingService}>How to move a service</GuideLink>
           {children}

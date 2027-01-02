@@ -143,7 +143,7 @@ it('starts work only when a backup fits', () => {
   expect(hasRoomForWork(databaseFile)).toBe(true);
 });
 
-it('does not hide other reasons why the database cannot be opened', () => {
+it('does not hide other reasons why the database cannot be decrypted', () => {
   const directory = createTemporaryDirectory();
   writeFileSync(databaseFileIn(directory), 'not a database');
   expect(() => openDatabaseOrCopy(databaseFileIn(directory))).toThrow('not a database');
@@ -198,7 +198,7 @@ it('leaves the database alone when the backup does not fit into it', async () =>
   } catch (caught) {
     error = caught;
   }
-  expect(error).toMatchObject({ message: expect.stringContaining('no room for the backup') as string });
+  expect(error).toMatchObject({ message: expect.stringContaining('not enough space for the backup') as string });
   expect(isDiskFull(error)).toBe(true);
   expect(statSync(databaseFileIn(directory)).size).toBe('small'.length);
 });

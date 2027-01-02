@@ -24,8 +24,7 @@ const dockerProxy = 'docker-proxy';
 
 type Listening = AuditValue<'exposure.listening'>[number];
 
-const advice =
-  'If you did not start it, somebody may have broken in, so look at the machine before you change anything.';
+const advice = 'If you did not start it, someone may have broken in, so check the machine before you change anything.';
 
 function describeProgram({ processes }: Listening): string {
   // With a socket of systemd the program itself is there only while somebody uses it.
@@ -66,7 +65,7 @@ export const judgePrograms: Judge = (subject) => {
         value: `${showText(protocol).toUpperCase()} port ${isChanging ? 'that changes' : port}: ${program}`,
         expected: null,
         severity: 'critical',
-        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still keep them away. ${advice}`,
+        meaning: `This program accepts connections on a public address${users && ` and runs as ${users}`}. The firewall may still block them. ${advice}`,
       };
     });
   return evidence.found(items);
@@ -78,7 +77,7 @@ export const judgeContainers: Judge = (subject) => {
   if (answer === 'absent') return notThere('exposure.container_ports', answer, 'services_docker');
   if (answer === 'missing') evidence.read('exposure.container_ports');
   const { containers = [], services = [] } = answer && answer !== 'missing' ? answer : {};
-  const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still keep the internet away. ${advice}`;
+  const meaning = `Docker publishes this port on all addresses of the machine. Fleet's rules for Docker may still block the internet. ${advice}`;
   const describe = (protocol: string, port: number, inside: number, what: string, image = ''): ObservedItem => ({
     id: portId(protocol, port, what),
     value: `${showText(protocol).toUpperCase()} port ${port}: ${what}, port ${inside} inside`,
@@ -154,11 +153,11 @@ export const judgeFromOutside: Judge = (subject) => {
         value: `Port ${port} answers from outside over ${addressFamilyLabels[family]}`,
         expected: null,
         severity: 'critical',
-        meaning: `Everybody on the internet reaches it, such as at ${address}.${behind} ${advice}`,
+        meaning: `Anyone on the internet can reach it, for example at ${address}.${behind} ${advice}`,
         answeredAt: [placeOf(answer)],
       };
     });
-  const notChecked = isWithoutAddress ? ['Fleet knows no public address of this machine'] : outside.notChecked;
+  const notChecked = isWithoutAddress ? ['Fleet does not know a public address of this machine'] : outside.notChecked;
   return {
     ...evidence.found(items, notChecked.join('. ') || null),
     isBlind: outside.answers.length === 0,

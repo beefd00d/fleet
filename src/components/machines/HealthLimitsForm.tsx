@@ -6,9 +6,9 @@ import { numberRule, toNumbers, toTexts } from '../common/numberFields';
 import { SettingCard } from '../common/SettingCard';
 
 const fields: { name: keyof HealthLimits; label: string; unit: string }[] = [
-  { name: 'diskPercent', label: 'Disk used', unit: '%' },
-  { name: 'memoryPercent', label: 'RAM used', unit: '%' },
-  { name: 'trafficPercent', label: 'Traffic of the monthly allowance', unit: '%' },
+  { name: 'diskPercent', label: 'Disk usage', unit: '%' },
+  { name: 'memoryPercent', label: 'RAM usage', unit: '%' },
+  { name: 'trafficPercent', label: 'Monthly traffic allowance used', unit: '%' },
   { name: 'keyExpiryDays', label: 'Before a Tailscale key expires', unit: 'days' },
 ];
 

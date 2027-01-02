@@ -34,9 +34,9 @@ interface Undo {
 }
 
 const undoneSentences = {
-  open: 'The undo ran, and SSH is open to the internet. Look at the finding about public SSH now: it names the rule. Take that out, then close public SSH again',
+  open: 'The undo ran, and SSH is open to the internet. Check the public SSH finding now: it names the rule. Remove that rule, then close public SSH again',
   not_known:
-    'The undo ran, but the machine could not read whether SSH is closed now. Press "Check now" and look at the finding about public SSH',
+    'The undo ran, but the machine could not determine whether SSH is closed now. Press "Check now" and check the public SSH finding',
 } as const;
 
 /** A change that the machine undoes by itself unless Fleet confirms it. */
@@ -77,14 +77,14 @@ function guard(change: MachineChange): GuardedChange | null {
 export const applyChange: Step = async (context) => {
   const { log } = context;
   const { change, preview, wayIn } = openChange(context);
-  if (!preview) throw new StepFailure('Nobody has seen what this would change');
+  if (!preview) throw new StepFailure('This change has not been previewed');
   await proveBeforeChange(context, wayIn);
-  log('Looking once more at what would change');
+  log('Checking once more what would change');
   const now = await lookAtChange(context, wayIn, change);
-  if (now.changes.length === 0) return succeededWith('It was right already, so nothing was changed');
+  if (now.changes.length === 0) return succeededWith('It was already correct, so nothing was changed');
   if (now.hash !== preview.hash) {
     throw new StepFailure(
-      'The machine has changed since you saw what would happen, so nothing was changed. Start again and look at the new preview',
+      'The machine has changed since the preview, so nothing was changed. Start again and review the new preview',
     );
   }
   await makeChange(context, wayIn, change);
@@ -141,15 +141,15 @@ async function changeWithUndo(
     });
     await running.catch((error: unknown) => {
       if (!deadline?.aborted || signal.aborted) throw error;
-      throw new StepFailure('The change took too long, so Fleet stopped it before the undo of the machine runs');
+      throw new StepFailure("The change took too long, so Fleet stopped it before the machine's undo runs");
     });
-    log(`Now the login that decides, over a new connection to port ${fleetSshPort}`);
+    log(`Now the deciding login, over a new connection to port ${fleetSshPort}`);
     await proveTailnetLogin(context, wayIn, wayIn.access.host);
     const state = await read(context, wayIn);
     if (!state.isArmed || state.lastUndoAt !== before.lastUndoAt) {
       throw new StepFailure('The undo was no longer armed before Fleet confirmed the change');
     }
-    log(`The undo is armed. Without the confirmation of Fleet it runs ${describeWait(state)}`);
+    log(`The undo is armed. Without Fleet's confirmation, it runs ${describeWait(state)}`);
     hasSentConfirmation = true;
     const { code, output, problems } = await readFromMachine(context, wayIn, confirmCommand);
     if (code === nothingArmed) throw new StepFailure('The undo ran before Fleet confirmed the change');
@@ -159,10 +159,10 @@ async function changeWithUndo(
   } catch (error) {
     if (signal.aborted) throw error;
     const failure = endSentence(isDiskFull(error) ? jobDiskFullProblem : describeError(error));
-    log('That failed, so Fleet looks for what the machine does now');
+    log('That failed, so Fleet is checking what the machine is doing now');
     const { sentence, isKept } = await followUndo(context, wayIn, { before, read });
     if (!isKept || !hasSentConfirmation) throw new StepFailure(`${failure} ${sentence}`);
-    log('The confirmation had reached the machine after all');
+    log('The confirmation reached the machine after all');
   }
 }
 
@@ -178,8 +178,8 @@ async function followUndo(
   if (!state) {
     return {
       sentence:
-        'Fleet cannot log in, so it does not know how the machine is now. The machine undoes a change by itself when nobody ' +
-        'confirms it. If you cannot log in either, open the console of the provider and run: sudo fleet-restore-ssh',
+        'Fleet cannot log in, so it does not know the current state of the machine. The machine undoes a change by itself when Fleet does not ' +
+        "confirm it. If you cannot log in either, open the provider's console and run: sudo fleet-restore-ssh",
       isKept: false,
     };
   }
@@ -201,11 +201,11 @@ async function followUndo(
       isKept: false,
     };
   }
-  return { sentence: 'No undo is armed and none has run. Look at the output for what was done', isKept: true };
+  return { sentence: 'No undo is armed and none has run. Check the output to see what was done', isKept: true };
 }
 
 const cutOffText =
-  'Fleet stopped in the middle, so it does not know how this ended. Either the change was confirmed and stays, or the machine undoes ' +
+  'Fleet stopped partway, so it does not know how this ended. Either the change was confirmed and stays, or the machine undoes ' +
   `it by itself, at the latest ${sshdUndoMinutes} minutes after it was made. Run the job again to finish. Fleet then waits for the undo first\n`;
 
 export const explainCutOffChange = (

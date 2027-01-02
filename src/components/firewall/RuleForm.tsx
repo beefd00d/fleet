@@ -5,7 +5,7 @@ import { ownerRuleSchema, type FixStart, type OwnerRule } from '../../shared';
 import { useChange } from '../common/useChange';
 
 const actions: { value: OwnerRule['action']; label: string }[] = [
-  { value: 'allow', label: 'Let in' },
+  { value: 'allow', label: 'Allow' },
   { value: 'deny', label: 'Drop' },
 ];
 const protocols: { value: OwnerRule['protocol']; label: string }[] = [
@@ -63,15 +63,15 @@ export function RuleForm({ machineId, edited, isByHand, onStart, onClose }: Rule
     <Modal
       open
       title={edited ? 'Edit the rule' : 'Add a rule'}
-      okText={isByHand ? 'Show the command' : 'Show what changes'}
+      okText={isByHand ? 'Show the command' : 'Preview the change'}
       confirmLoading={isAsking}
       onOk={() => form.submit()}
       onCancel={onClose}
       destroyOnHidden
     >
       <p>
-        A rule does not open the port of a container, because Docker sends its connections past these rules. What no
-        rule lets in is dropped already.
+        A rule here does not open a container&apos;s port, because Docker routes its connections around these rules.
+        Anything that no rule allows is already dropped.
       </p>
       <Form
         form={form}
@@ -79,16 +79,20 @@ export function RuleForm({ machineId, edited, isByHand, onStart, onClose }: Rule
         initialValues={{ action, protocol, port: port ?? '', source: source ?? '' }}
         onFinish={(values) => void ask(values)}
       >
-        <Form.Item name="action" label="What to do">
+        <Form.Item name="action" label="Action">
           <Select options={actions} />
         </Form.Item>
         <Form.Item name="protocol" label="Protocol">
           <Select options={protocols} />
         </Form.Item>
-        <Form.Item name="port" label="Port" extra="Such as 8080, or 8000:8010 for a range. Empty for every port">
+        <Form.Item
+          name="port"
+          label="Port"
+          extra="Such as 8080, or 8000:8010 for a range. Leave it empty for all ports"
+        >
           <Input inputMode="numeric" autoComplete="off" />
         </Form.Item>
-        <Form.Item name="source" label="From" extra="An address or a network. Empty for everybody">
+        <Form.Item name="source" label="From" extra="An address or a network. Leave it empty for everyone">
           <Input autoComplete="off" />
         </Form.Item>
       </Form>

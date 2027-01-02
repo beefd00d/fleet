@@ -48,7 +48,7 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
             password: isWithKey ? null : password || null,
           },
         }),
-      'Saved. Fleet asks the storage now',
+      'Saved. Fleet is contacting the storage',
     );
     if (isSaved) form.resetFields(['password']);
     setIsSaving(false);
@@ -82,7 +82,7 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
         <Form.Item
           name="basePath"
           label="Folder"
-          extra="Where Fleet looks. The dot is the folder after the login."
+          extra="The folder that Fleet reads. A dot stands for the folder you start in after the login."
           validateTrigger="onBlur"
           rules={[fieldRule(sftpFieldSchemas.basePath)]}
         >
@@ -103,7 +103,7 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
           label="Password"
           extra={
             hasPassword
-              ? 'Leave it empty to keep the one that Fleet has. For another host, port or user, enter it again.'
+              ? 'Leave it empty to keep the saved password. If you change the host, port or user, enter it again.'
               : 'Fleet keeps it encrypted and never shows it again.'
           }
           validateTrigger="onBlur"
@@ -122,11 +122,11 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
             className="mb-4"
             type="warning"
             showIcon
-            title="Fleet has no SSH key yet. The worker makes it when it starts"
+            title="Fleet has no SSH key yet. The worker creates it when it starts"
           />
         ))}
       <p className="mt-0 mb-4 text-text-secondary">
-        Use a login that can only read, if the provider offers one. Then nobody who gets into Fleet can delete your
+        Use a read-only login if the provider offers one. Then someone who gains access to Fleet cannot delete your
         backups.
       </p>
       <Space wrap>
@@ -142,13 +142,13 @@ function AccessFields({ machineId, access, publicKeys }: SftpAccessFormProps) {
 export function RemoveLogin({ machineId, onRemoved }: { machineId: string; onRemoved?: () => void }) {
   const change = useChange();
   const remove = async () => {
-    const isRemoved = await change(() => removeAccessToSftp({ data: { machineId } }), 'The login is removed');
+    const isRemoved = await change(() => removeAccessToSftp({ data: { machineId } }), 'Login removed');
     if (isRemoved) onRemoved?.();
   };
   return (
     <Popconfirm
       title="Remove the login?"
-      description="Fleet forgets the password, the watched folders and what it saw. Nothing changes on the storage."
+      description="Fleet deletes the password, the watched folders and everything it read. Nothing changes on the storage."
       okText="Remove"
       onConfirm={() => void remove()}
     >
@@ -181,7 +181,7 @@ function KeyToAdd({ keys, value: keyType = 'ed25519', onChange }: KeyToAddProps)
         items={[
           {
             key: 'rfc4716',
-            label: 'The same key in the form RFC 4716, which a few providers want',
+            label: 'The same key in RFC 4716 format, which a few providers require',
             children: (
               <Typography.Paragraph
                 copyable={{ text: rfc4716 }}

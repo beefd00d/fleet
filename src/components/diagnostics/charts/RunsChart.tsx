@@ -14,7 +14,7 @@ export function RunsChart({ request }: { request: RunPointsRequest }) {
   if (error) return <Alert type="error" showIcon title={describeFailure(error)} />;
   // As high as the graph, so that the list stays where it is.
   if (!data) return <Spin className="min-h-72" />;
-  if (data.points.length === 0) return <div className="text-text-secondary">No finished runs to draw in this time</div>;
+  if (data.points.length === 0) return <div className="text-text-secondary">No finished runs in this period</div>;
   return <PointsChart data={data} />;
 }
 
@@ -66,7 +66,7 @@ function PointsChart({ data }: { data: RunPoints }) {
         ...(longestWait > 0
           ? [
               {
-                title: `Waited before (${waitScale.unit})`,
+                title: `Wait before start (${waitScale.unit})`,
                 scale: waitScale,
                 isLow: true,
                 drawing: (
@@ -92,11 +92,11 @@ function PointsChart({ data }: { data: RunPoints }) {
         <LegendEntry sign={<span className={failedMark} />}>Failed</LegendEntry>
         {partMilliseconds !== null && (
           <span>
-            Too many to draw them all. For each {formatDuration(partMilliseconds)} you see the slowest run, the slowest
-            failed one and the longest wait.
+            Too many runs to show them all. Each {formatDuration(partMilliseconds)} shows the slowest run, the slowest
+            failed run and the longest wait.
           </span>
         )}
-        {hasPauses && <span>The durations include the pauses of the job.</span>}
+        {hasPauses && <span>Durations include the job's pauses.</span>}
       </div>
     </TimeChart>
   );

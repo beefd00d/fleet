@@ -64,7 +64,7 @@ function Progress({ state: { report, currentVersion }, request, isConnected }: P
         <Alert
           type="warning"
           showIcon
-          title={`Fleet ${version} does not work. The version from before is being put back.`}
+          title={`Fleet ${version} does not work. The previous version is being restored.`}
         />
       ) : (
         <Steps
@@ -76,8 +76,8 @@ function Progress({ state: { report, currentVersion }, request, isConnected }: P
       )}
       <Typography.Paragraph type="secondary" className="mt-4 mb-0" role="status">
         {isConnected
-          ? 'This page follows by itself. No job starts until this has finished.'
-          : 'Fleet is restarting. This page connects again by itself.'}
+          ? 'This page updates automatically. No job starts until this has finished.'
+          : 'Fleet is restarting. This page reconnects automatically.'}
       </Typography.Paragraph>
     </Card>
   );
@@ -92,7 +92,7 @@ function Choice({ state }: { state: UpdateState }) {
 
   const change = async (version: string) => {
     setIsBusy(true);
-    await runChange(() => requestVersion({ data: { version } }), 'Fleet asked for the other version');
+    await runChange(() => requestVersion({ data: { version } }), 'Version change requested');
     setIsBusy(false);
   };
   const check = async () => {
@@ -125,7 +125,7 @@ function Choice({ state }: { state: UpdateState }) {
               label: 'Installed',
               children: `${state.currentVersion}${state.isBuilt ? ', built on this machine' : ''}`,
             },
-            { key: 'newest', label: 'Newest', children: newest?.version ?? 'No newer version is known' },
+            { key: 'newest', label: 'Latest', children: newest?.version ?? 'No newer version known' },
             { key: 'checked', label: 'Last check', children: state.checkedAt ?? 'Never' },
           ]}
         />
@@ -135,14 +135,14 @@ function Choice({ state }: { state: UpdateState }) {
             className="mt-2"
             type="info"
             showIcon
-            title="This Fleet was not set up by the installer, so it cannot update itself."
+            title="This Fleet installation was not set up by the installer, so it cannot update itself."
           />
         )}
         {state.previous && <GoBack previous={state.previous} isBlocked={isBlocked || isBusy} onChoose={change} />}
       </Card>
       {newest && (
         <Card
-          title={`What changes with Fleet ${newest.version}`}
+          title={`What is new in Fleet ${newest.version}`}
           extra={
             <Button type="primary" disabled={isBlocked} loading={isBusy} onClick={() => void change(newest.version)}>
               Update Fleet
@@ -150,7 +150,7 @@ function Choice({ state }: { state: UpdateState }) {
           }
         >
           {state.isJobRunning && (
-            <Alert className="mb-4" type="info" showIcon title="A job is running. Update when it has finished." />
+            <Alert className="mb-4" type="info" showIcon title="A job is running. Update once it has finished." />
           )}
           <div className="flex flex-col gap-4">
             {state.newerReleases.map((release) => (
@@ -174,7 +174,7 @@ function GoBack({ previous: { version, until }, isBlocked, onChoose }: GoBackPro
     <div className="mt-2 flex flex-wrap items-center gap-2">
       <Popconfirm
         title={`Go back to Fleet ${version}?`}
-        description="The database goes back too. Changes made in Fleet since the update will be lost."
+        description="The database is rolled back too. Changes made in Fleet since the update will be lost."
         okText="Go back"
         onConfirm={() => void onChoose(version)}
       >
@@ -207,9 +207,9 @@ function ReleaseNotes({ release }: { release: Release }) {
 function SetupStep() {
   return (
     <Typography.Paragraph className="mt-2 mb-0">
-      The update leaves the machine&apos;s own setup alone. For that, run this afterwards in your clone of Fleet, on the
-      workstation that set the machine up: <code>{setupCommand}</code>. On another workstation of your tailnet, with
-      your user on the machine: <code>{setupCommandElsewhere}</code>{' '}
+      The update does not change the setup of the machine itself. To update that, run this command afterwards in your
+      clone of Fleet, on the workstation that set up the machine: <code>{setupCommand}</code>. On another workstation in
+      your tailnet, with your user on the machine: <code>{setupCommandElsewhere}</code>{' '}
       <GuideLink to={guideLinks.machineSetup}>How this works</GuideLink>
     </Typography.Paragraph>
   );
@@ -218,12 +218,12 @@ function SetupStep() {
 const failureTitles = {
   undone: 'did not work and was undone',
   refused: 'was not installed',
-  failed: 'failed, and so did putting back the version from before',
+  failed: 'failed, and so did restoring the previous version',
 } as const;
 const restoreFailureTitles = {
   undone: 'The restored backup did not work and was undone',
   refused: 'The backup was not restored',
-  failed: 'Restoring the backup failed, and so did putting back the data from before',
+  failed: 'Restoring the backup failed, and so did bringing back the previous data',
 } as const;
 
 interface LastResultProperties {

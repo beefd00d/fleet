@@ -15,7 +15,7 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
   const { lastLogin, readOnly, capacitySource, isSpaceRead, access, fingerprint } = storage;
   if (!lastLogin) return null;
   return (
-    <section aria-label="What Fleet sees">
+    <section aria-label="Status">
       <Descriptions
         column={{ xs: 1, md: 2 }}
         size="small"
@@ -23,7 +23,7 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
           { key: 'space', label: 'Space', children: <SpaceText storage={storage} /> },
           {
             key: 'answer',
-            label: 'Answers in',
+            label: 'Response time',
             children: `${lastLogin.connectMilliseconds} ms for the login, ${lastLogin.listMilliseconds} ms to list the folder`,
           },
           {
@@ -33,13 +33,13 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
           },
           {
             key: 'rights',
-            label: 'Rights',
+            label: 'Permissions',
             children:
               readOnly === true
-                ? 'Fleet can only read here'
+                ? 'Fleet has read-only access'
                 : readOnly === false
-                  ? 'Fleet can delete files here. It never does, but a login that can only read is safer'
-                  : 'Fleet cannot tell whether it can delete files here. It never does, but a login that can only read is safer',
+                  ? 'This login can delete files. Fleet never does, but a read-only login is safer'
+                  : 'Fleet cannot tell whether this login can delete files. Fleet never does, but a read-only login is safer',
           },
           { key: 'fingerprint', label: 'Fingerprint', children: <code className="break-all">{fingerprint}</code> },
         ]}
@@ -52,7 +52,7 @@ export function StorageDetails({ machineId, storage }: StorageDetailsProps) {
 }
 
 function SpaceText({ storage: { space, capacityGb, isSpaceRead } }: Pick<StorageDetailsProps, 'storage'>) {
-  if (!space) return isSpaceRead && capacityGb === null ? 'The server does not say it' : 'Fleet has not read it yet';
+  if (!space) return isSpaceRead && capacityGb === null ? 'Not reported by the server' : 'Fleet has not read it yet';
   const { usedBytes, sizeBytes, percent, isComplete, readAt } = space;
   return (
     <div className="w-full max-w-sm">
@@ -75,13 +75,13 @@ function SizeForm({ machineId, capacityGb }: { machineId: string; capacityGb: nu
       onFinish={(entered: { capacityGb: number }) =>
         void change(
           () => saveSizeOfSftp({ data: { machineId, capacityGb: entered.capacityGb } }),
-          'Saved. Fleet adds up the files now',
+          'Saved. Fleet is adding up the file sizes',
         )
       }
     >
       <Form.Item
         label="Size of the storage in GB"
-        extra="The server does not say it. With the size that you pay for, Fleet adds up all files once a day and tells you when it gets full."
+        extra="The server does not report it. If you enter the size you pay for, Fleet adds up all files once a day and tells you when the storage gets full."
       >
         <div className="flex flex-wrap gap-2">
           <Form.Item name="capacityGb" noStyle rules={[schemaRule(sftpCapacitySchema, 'Enter a whole number of GB')]}>

@@ -205,26 +205,26 @@ describe('a Pulse that does not answer as it should', () => {
 
   it('is asked again when it is busy, and not when it refuses the token', async () => {
     pulse.isWorking = false;
-    expect(await read()).toEqual({ isWorking: false, problem: 'Pulse answered with HTTP 500' });
+    expect(await read()).toEqual({ isWorking: false, problem: 'Pulse responded with HTTP 500' });
     expect(pulse.requests).toHaveLength(3);
     pulse.isWorking = true;
     pulse.requests = [];
     const refused = await read({ readToken: 'x'.repeat(40) });
-    expect(refused).toEqual({ isWorking: false, problem: 'Pulse does not accept the token of Fleet' });
+    expect(refused).toEqual({ isWorking: false, problem: "Pulse does not accept Fleet's token" });
     expect(pulse.requests).toHaveLength(1);
   });
 
   it('is told apart by a token without the right to read', async () => {
     const result = await read({ readToken: pulse.access.setupToken });
-    expect(result).toEqual({ isWorking: false, problem: 'The token of Fleet has too few rights in Pulse' });
+    expect(result).toEqual({ isWorking: false, problem: "Fleet's token does not have enough permissions in Pulse" });
   });
 
   it('keeps what was known before', async () => {
     await poll();
     pulse.access.readToken = 'z'.repeat(64);
-    await expect(poll()).rejects.toThrow('Pulse does not accept the token of Fleet');
+    await expect(poll()).rejects.toThrow("Pulse does not accept Fleet's token");
     expect(usageOfAtlas()?.usage?.isUp).toBe(true);
-    expect(problem()).toBe('Pulse does not accept the token of Fleet');
+    expect(problem()).toBe("Pulse does not accept Fleet's token");
   });
 });
 

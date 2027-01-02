@@ -12,7 +12,7 @@ import { TrueNasError, withTrueNas, type TrueNasClient } from './trueNasClient';
 
 function findWay(database: Database, machineId: string, { address }: TrueNasAccess): Route {
   if (!listTrueNasAddresses(database, machineId).includes(address)) {
-    return { kind: 'blocked', problem: `${address} is no address of this machine any more. Choose another one` };
+    return { kind: 'blocked', problem: `${address} is no longer an address of this machine. Choose a different one` };
   }
   const target = database.select({ hosting: machine.hosting }).from(machine).where(eq(machine.id, machineId)).get();
   // From the central machine it would be somebody else's.

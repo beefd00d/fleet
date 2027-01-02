@@ -13,6 +13,7 @@ import {
   scheduleRun,
   setting,
 } from '../../src/server/database/schema';
+import { requestTask } from '../../src/server/schedules/schedules';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
 import { startFleet, startProcess } from '../startFleet';
@@ -45,13 +46,16 @@ describe('the worker', () => {
     const fleet = await startFleet();
     try {
       const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      // A poll of a new Fleet is due only after its first interval.
+      requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
       const worker = await startWorker(fleet.dataDirectory);
       const listPolls = () => database.select().from(integrationState).all();
-      await vi.waitFor(() => expect(listPolls().length).toBeGreaterThan(3), { timeout: 20_000 });
+      await vi.waitFor(() => expect(listPolls()).toMatchObject([{ problem: expect.any(String) as string }]), {
+        timeout: 20_000,
+      });
       expect(database.select().from(pollHour).all()).toEqual([]);
       expect(await worker.stop()).toBe(0);
-      const hours = database.select().from(pollHour).all();
-      expect(new Set(hours.map(({ taskKey }) => taskKey)).size).toBe(listPolls().length);
+      expect(database.select().from(pollHour).all()).toMatchObject([{ taskKey: 'pulse_read', runs: 1 }]);
       database.$client.close();
     } finally {
       expect(await fleet.stop()).toBe(0);

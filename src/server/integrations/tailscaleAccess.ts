@@ -20,7 +20,7 @@ import { connectToTailscale, TailscaleError } from './tailscale';
 
 const checkKey = 'tailscale_check';
 export const unreadableClientProblem =
-  'The client of Tailscale cannot be opened. Enter it again in Settings > Integrations';
+  'The Tailscale OAuth client cannot be decrypted. Enter it again in Settings > Integrations';
 
 export type TailscaleSettings = Pick<
   WorkerSettings,
@@ -61,7 +61,7 @@ export function readTailscaleClient(settings: TailscaleSettings): SavedClient {
     return { state: 'set', client, source: 'entered' };
   } catch (error) {
     // Only the type, because the message of a failed parse can repeat what it read.
-    writeLog('error', 'The client of Tailscale cannot be opened', {
+    writeLog('error', 'The Tailscale OAuth client cannot be decrypted', {
       error: error instanceof Error ? error.name : 'unknown',
     });
     return { state: 'unreadable' };
@@ -123,7 +123,7 @@ export async function saveTailscaleClient(
   if (!secretKey) {
     return {
       ok: false,
-      problem: 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
+      problem: 'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one',
     };
   }
   try {
@@ -135,7 +135,7 @@ export async function saveTailscaleClient(
         recordEvent(transaction, {
           machineId: null,
           type: 'integration_changed',
-          message: 'Saved the client of Tailscale',
+          message: 'Saved the Tailscale OAuth client',
           actor,
         });
         readSoon(transaction, 'tailscale', actor);
@@ -153,7 +153,7 @@ export async function testTailscaleClient(
   settings: TailscaleSettings,
 ): Promise<ChangeResult<{ hasProblems: boolean }>> {
   const saved = readTailscaleClient(settings);
-  if (saved.state !== 'set') return { ok: false, problem: 'Enter the client of Tailscale first' };
+  if (saved.state !== 'set') return { ok: false, problem: 'Enter the Tailscale OAuth client first' };
   let check: TailscaleCheck;
   try {
     check = await checkClient(saved.client, settings);
@@ -174,7 +174,7 @@ export async function testTailscaleClient(
 export function describeTailscaleFailure(error: unknown): { ok: false; problem: string } {
   if (!(error instanceof TailscaleError)) throw error;
   const { message, cause } = error;
-  writeLog('warning', 'Tailscale could not be asked', {
+  writeLog('warning', 'Tailscale could not be contacted', {
     error: message,
     ...(cause !== undefined && { cause: describeError(cause) }),
   });
@@ -186,7 +186,7 @@ export function removeTailscaleClient(database: Database, settings: TailscaleSet
   recordEvent(database, {
     machineId: null,
     type: 'integration_changed',
-    message: 'Removed the client of Tailscale',
+    message: 'Removed the Tailscale OAuth client',
     actor,
   });
   // Last, because it also works on a full disk, where the event does not.

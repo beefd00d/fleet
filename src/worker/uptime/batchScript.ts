@@ -254,14 +254,14 @@ export function writeBatchInput(questions: readonly Question[]): string {
 const timeIsOver = '28';
 const curlProblems: Readonly<Record<string, string>> = {
   6: 'The name has no address',
-  7: 'The connection was refused or did not get there',
-  [timeIsOver]: 'No answer in time',
+  7: 'The connection was refused or could not be made',
+  [timeIsOver]: 'No response in time',
   35: 'No HTTPS connection was possible',
-  52: 'The connection was closed without an answer',
+  52: 'The connection was closed without a response',
   56: 'The connection was cut off',
   60: 'The certificate is not valid for this name, has expired, or is not from a known authority',
 };
-export const tooManyHeaders = 'It sends more headers than a browser takes';
+export const tooManyHeaders = 'It sends more headers than a browser accepts';
 /** Everything came, or the page is larger than what Fleet reads of it. */
 const wholeAnswers: readonly number[] = [0, 63];
 const received = /\b(\d{1,9}) received/;
@@ -271,7 +271,7 @@ const roundTrip = /= \d{1,7}(?:\.\d{1,6})?\/(\d{1,7}(?:\.\d{1,6})?)\//;
 export function readPing(text: string): ProbeAnswer {
   const count = received.exec(text)?.[1];
   if (count === undefined) return { kind: 'excluded', reason: 'The program ping does not work here' };
-  if (count === '0') return { kind: 'failed', reason: 'No answer in time' };
+  if (count === '0') return { kind: 'failed', reason: 'No response in time' };
   const average = roundTrip.exec(text)?.[1];
   return { kind: 'answered', responseMs: average === undefined ? null : Math.round(Number(average)) };
 }
@@ -283,7 +283,7 @@ export type AnswerLine =
 
 const portAnswers: Readonly<Record<string, ProbeAnswer>> = {
   refused: { kind: 'failed', reason: 'The connection was refused' },
-  silent: { kind: 'failed', reason: 'No answer in time' },
+  silent: { kind: 'failed', reason: 'No response in time' },
   unreachable: { kind: 'unknown', reason: 'This machine has no connection to this network' },
 };
 
@@ -313,7 +313,7 @@ export function readAnswerLine(line: string): AnswerLine | undefined {
     };
   }
   if (kind === 'M')
-    return { number, answer: { kind: 'excluded', reason: 'The program for it is not on this machine' } };
+    return { number, answer: { kind: 'excluded', reason: 'The program for this is not installed on this machine' } };
   if (kind === 'P') return { number, answer: readPing(rest) };
   if (kind === 'A') {
     const [, route, address] = /^(usable|own|no_route) ([0-9a-f.:]{2,45})$/.exec(rest) ?? [];
@@ -341,7 +341,7 @@ export function readAnswerLine(line: string): AnswerLine | undefined {
       number,
       answer: {
         kind: 'failed',
-        reason: curlProblems[code] ?? `No usable answer${code === '0' ? '' : ` (curl ${code})`}`,
+        reason: curlProblems[code] ?? `No usable response${code === '0' ? '' : ` (curl ${code})`}`,
       },
     };
   }

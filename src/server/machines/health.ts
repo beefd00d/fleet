@@ -18,7 +18,7 @@ const lifecycleReasons: Record<Exclude<MachineLifecycle, 'active'>, string> = {
   awaiting_ip: 'Fleet needs its address to continue',
   draft: 'Added, but not set up yet',
   bootstrapping: 'Its setup is running',
-  failed: 'Its setup stopped with an error',
+  failed: 'Its setup failed',
   retired: 'No longer in use',
 };
 
@@ -60,8 +60,8 @@ function compareSources(sources: SourceState[], comparableMilliseconds: number) 
 function explainUnknown(sources: SourceState[]): string | null {
   if (sources.length === 0) return notMonitoredText;
   const old = sources.filter(({ age }) => age === 'old');
-  if (old.length > 0) return `Only old data from ${listLabels(old)}`;
-  if (sources.every(({ age }) => age === 'off')) return `Reading ${listLabels(sources)} is switched off`;
+  if (old.length > 0) return `Only outdated data from ${listLabels(old)}`;
+  if (sources.every(({ age }) => age === 'off')) return `Reading ${listLabels(sources)} is turned off`;
   return `${listLabels(sources)} ${says(sources)} nothing about whether it is online`;
 }
 
@@ -78,7 +78,7 @@ export function describeStatus(facts: MachineFacts): MachineStatus {
   const { up, down } = compareSources(sources, comparableMilliseconds);
   const isDown = down.length > 0 && up.length === 0;
   if (isDown && !alwaysOn) {
-    const reasons = ['Switched off or not reachable. It is not always on'];
+    const reasons = ['Switched off or unreachable. It is not always on'];
     return { status: 'offline', isDown: false, reasons, unknownReason: null };
   }
   // A machine that is just being switched off is noticed by one service before the other.

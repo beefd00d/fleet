@@ -25,15 +25,15 @@ const diskChecks: readonly string[] = ['hardware_disks', 'hardware_raid', 'hardw
 export function findBenchmarkProblem(database: Reader, machineId: string, settings: AccessSettings): string | null {
   const target = database.select().from(machine).where(eq(machine.id, machineId)).get();
   if (!target) return 'This machine no longer exists';
-  if (target.isCentral) return 'Fleet runs on this machine, and a benchmark would slow down Fleet itself';
+  if (target.isCentral) return 'This is the Fleet host, and a benchmark would slow down Fleet itself';
   const exclusion = findSetupExclusion(target.kind, readMainRoleCode(database, machineId));
   if (exclusion) return exclusion;
-  if (!isServer(target.kind)) return 'Only servers have benchmarks';
+  if (!isServer(target.kind)) return 'Benchmarks run only on servers';
   if (target.lifecycle === 'retired') return 'This machine is retired';
   if (target.lifecycle !== 'active') return 'Set the machine up first';
-  if (target.manageLevel !== 'manage') return 'Fleet only watches this machine, and runs no tests on it';
+  if (target.manageLevel !== 'manage') return 'Fleet only monitors this machine and runs no tests on it';
   if (!canLogInAlone(database, machineId, settings.FLEET_ADMIN_USER)) {
-    return 'Fleet has no login that works on this machine. Run its setup again from Jobs';
+    return 'Fleet has no working login on this machine. Run its setup again from the Jobs tab';
   }
   return null;
 }
@@ -74,10 +74,10 @@ export function planNetwork(database: Reader, target: Machine, now = new Date())
   const { network: choice } = readBenchmarkChoice(database, target.id);
   const settings = readBenchmarkSettings(database);
   const off = (reason: string, isOwnersChoice = true): NetworkPlan => ({ isOn: false, reason, isOwnersChoice });
-  if (choice === false) return off('You turned the network test off for this machine');
+  if (choice === false) return off('You turned off the network test for this machine');
   const usedShare = readUsedShare(database, target, now);
   if (usedShare !== null && 1 - usedShare < leastAllowanceLeft) {
-    return off(`Less than ${leastAllowanceLeft * 100}% of the traffic of this billing period is left`, false);
+    return off(`Less than ${leastAllowanceLeft * 100}% of the traffic for this billing period is left`, false);
   }
   if (choice === undefined) {
     if (target.hosting === 'home') return off('The network test is off at home until you turn it on');
@@ -85,11 +85,11 @@ export function planNetwork(database: Reader, target: Machine, now = new Date())
       return off('Fleet does not know the traffic allowance of this machine, so the network test is off');
     }
     if (!target.trafficUnmetered && usedShare === null) {
-      return off('Fleet does not know how much of the traffic is used already, so the network test is off');
+      return off('Fleet does not know how much of the traffic has been used, so the network test is off');
     }
   }
   return { isOn: true, limitBytes: limitInBytes(settings, target.trafficAllowanceTb), places: settings.places };
 }
 
 export const describeLimit = ({ limitBytes }: { limitBytes: number }) =>
-  `The network test uses at most ${formatGigabytes(limitBytes)}, in and out together`;
+  `The network test uses at most ${formatGigabytes(limitBytes)}, inbound and outbound together`;

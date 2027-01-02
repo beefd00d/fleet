@@ -33,7 +33,7 @@ const saveLabels = {
 } as const;
 
 const stateIcons: Readonly<Record<CheckState, ReactNode>> = {
-  passed: <CheckCircleOutlined className="text-success" aria-label="Fine" />,
+  passed: <CheckCircleOutlined className="text-success" aria-label="OK" />,
   warning: <WarningOutlined className="text-warning" aria-label="Warning" />,
   unchecked: <QuestionCircleOutlined className="text-text-secondary" aria-label="Not checked" />,
 };
@@ -105,14 +105,14 @@ export function PointReview(props: PointReviewProps) {
         {!hasEnded && (
           <Space>
             <Spin size="small" />
-            Fleet asks the machine for the service. This can take a minute.
+            Fleet is requesting the service from the machine. This can take a minute.
           </Space>
         )}
         {hasEnded && check === null && (
           <Alert
             type="warning"
             showIcon
-            title="The check did not end, so Fleet knows nothing about the service there"
+            title="The check did not finish, so Fleet knows nothing about the service there"
           />
         )}
         {check && (
@@ -140,10 +140,10 @@ export function PointReview(props: PointReviewProps) {
           showIcon
           title={
             check.answers.ipv6 === null
-              ? 'Fleet did not check whether the service answers over IPv6'
+              ? 'Fleet did not check whether the service responds over IPv6'
               : 'The service does not work over IPv6, or Fleet cannot tell'
           }
-          description="A wrong AAAA record makes a site fail for some visitors only, which is hard to notice."
+          description="A wrong AAAA record breaks a site for only some visitors, which is hard to notice."
         />
       )}
       {!families.includes('ipv4') && (
@@ -158,14 +158,14 @@ export function PointReview(props: PointReviewProps) {
           type="warning"
           showIcon
           title={`${reached.name} has no IPv6 address, so the AAAA record is removed`}
-          description="Leaving it would send some visitors to the old machine."
+          description="Keeping it would send some visitors to the old machine."
         />
       )}
       {pointing.reach === 'internet' && !reached.servesPublicSites && (
         <Alert
           type="warning"
           showIcon
-          title={`Fleet's firewall lets no visitors in to ${reached.name}`}
+          title={`Fleet's firewall does not let visitors reach ${reached.name}`}
           description="It opens ports 80 and 443 only on machines with the role app or prx."
         />
       )}
@@ -178,8 +178,8 @@ export function PointReview(props: PointReviewProps) {
         />
       )}
       {isMove && <MovingNote from={from} />}
-      <section aria-label="What changes in DNS">
-        <h3 className="mt-0 mb-2 text-base font-semibold break-all">What changes in DNS for {name}</h3>
+      <section aria-label="DNS changes">
+        <h3 className="mt-0 mb-2 text-base font-semibold break-all">DNS changes for {name}</h3>
         <ul className="m-0 flex list-none flex-col gap-1 p-0">
           {changes.map(({ type, before, after }) => (
             <li key={type} className="wrap-anywhere">

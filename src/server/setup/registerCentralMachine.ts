@@ -28,7 +28,7 @@ export function registerCentralMachine(
       const management = transaction.select().from(role).where(eq(role.code, centralRoleCode)).get();
       const chosenLocation = transaction.select().from(location).where(eq(location.id, input.locationId)).get();
       if (!management || !chosenLocation) {
-        return { ok: false, problem: 'This role or location no longer exists. Load the page again' };
+        return { ok: false, problem: 'This role or location no longer exists. Reload the page' };
       }
       const problem =
         findNameInUse(transaction, name) ??
@@ -64,7 +64,7 @@ export function registerCentralMachine(
       recordEvent(transaction, {
         machineId,
         type: 'machine_added',
-        message: `Registered as ${name} (${input.identifier}), the machine that Fleet runs on`,
+        message: `Registered as ${name} (${input.identifier}), the Fleet host`,
         actor,
       });
       return { ok: true, machineId };

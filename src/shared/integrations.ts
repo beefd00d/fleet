@@ -69,7 +69,7 @@ const pulseAddressSchema = z
   .refine((address) => {
     const { pathname, search, hash, username } = new URL(address);
     return pathname === '/' && !search && !hash && !username;
-  }, 'Enter only the start of the address, without what comes after the name and the port')
+  }, 'Enter only the base address, without anything after the name and port')
   .transform((address) => new URL(address).origin);
 const pulseTokenSchema = z
   .string()

@@ -33,7 +33,7 @@ ipv6Ranges.forEach(([network, prefix]) => neverAsked.addSubnet(network, prefix, 
 export function findAddressProblem(text: string, reach: ReachKind): string | null {
   const { address, family, scope } = describeAddress(text);
   if (scope === null || neverAsked.check(address, family)) {
-    return `${address} is no address of a server, so Fleet does not ask it`;
+    return `${address} is not the address of a server, so Fleet does not check it`;
   }
   if (reach === 'internet' && scope !== 'public') {
     return `${address} is ${scope === 'tailnet' ? 'in your tailnet' : 'in a private network'}, and visitors on the internet cannot reach it`;

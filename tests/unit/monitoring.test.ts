@@ -89,7 +89,7 @@ describe('the limits', () => {
     save('pulse', { ...usage, diskUsedBytes: 99 }, 60);
     expect(read()).toMatchObject({
       status: 'unknown',
-      reasons: ['Only old data from Pulse'],
+      reasons: ['Only outdated data from Pulse'],
       usage: { isCurrent: false, diskUsedBytes: 99 },
     });
   });
@@ -109,9 +109,9 @@ describe('the end of a Tailscale key', () => {
 
   it('is still known while Tailscale is away, and not looked at when reading it is off', () => {
     save('tailscale', { ...device, keyExpiresAt: new Date(Date.now() + 2.5 * day).toISOString() }, 600);
-    expect(reasons()).toEqual(['Its Tailscale key expires in 2 days', 'Only old data from Tailscale']);
+    expect(reasons()).toEqual(['Its Tailscale key expires in 2 days', 'Only outdated data from Tailscale']);
     database.insert(integrationState).values({ integration: 'tailscale', enabled: false }).run();
-    expect(reasons()).toEqual(['Reading Tailscale is switched off']);
+    expect(reasons()).toEqual(['Reading Tailscale is turned off']);
   });
 });
 

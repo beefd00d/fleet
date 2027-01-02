@@ -54,7 +54,7 @@ export async function readDomains(
     return { status: 'skipped', note: 'Porkbun is not set up. Enter its keys in Settings > Integrations' };
   }
   if (saved.state === 'unreadable') {
-    return save(database, 'The keys of Porkbun cannot be opened. Enter them again in Settings > Integrations');
+    return save(database, 'The Porkbun API keys cannot be decrypted. Enter them again in Settings > Integrations');
   }
   const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: saved.keys, signal });
   let listed: ProviderDomain[];
@@ -74,7 +74,7 @@ export async function readDomains(
   }
   for (const { id, name } of database.select().from(domain).where(eq(domain.managed, true)).all()) {
     if (!listed.some((candidate) => candidate.name === name)) {
-      problems[name] = 'The key of Porkbun cannot see this domain any more. Add the domain to the key at Porkbun';
+      problems[name] = 'The Porkbun API key can no longer see this domain. Add the domain to the key at Porkbun';
       continue;
     }
     try {
@@ -218,7 +218,7 @@ function noteOutside(transaction: Transaction, zone: Zone, row: ManagedRecord, o
     changed: () =>
       `${name} was changed outside Fleet: ${describeValue(row)} → ${outside?.state === 'changed' ? describeBeside(zone.domainName, outside, row) : ''}`,
     deleted: () => `${name} was deleted outside Fleet`,
-    same: () => `${name} is again as Fleet saved it`,
+    same: () => `${name} matches the value saved in Fleet again`,
   };
   recordForMachines(transaction, [row.machineId], messages[outside?.state ?? 'same'](), zone.provider.key);
 }

@@ -37,9 +37,9 @@ export const describeSpread = (spread: Spread | null, isApproximate = false) =>
 export const formatSize = (bytes: number) => `${(bytes / kilobyte).toFixed(1)} kB`;
 
 export const waitReasonLabels: Readonly<Record<WaitReason, string>> = {
-  limit: 'Other machines had all the places',
-  job: 'A job worked on the machine',
-  other_run: 'Another task ran on the machine, or the run before had not ended',
+  limit: 'Other machines were using all slots',
+  job: 'A job was running on the machine',
+  other_run: 'Another task was running on the machine, or the previous run had not finished',
   window: 'Outside its window',
-  fleet: 'Fleet was stopped, was being updated, had a full disk or was making a backup',
+  fleet: 'Fleet was stopped, updating, backing up or had a full disk',
 };

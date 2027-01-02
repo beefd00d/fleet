@@ -31,7 +31,7 @@ function DomainItem({ domain, onReading }: { domain: DomainRow; onReading: (jobI
       const isConfirmed = await modal.confirm({
         title: `Stop managing ${name}?`,
         content: `Fleet stops reading and changing its records. They stay in DNS as they are.${
-          isBase ? ' New machines then get no names in DNS.' : ''
+          isBase ? ' New machines then get no DNS names.' : ''
         }`,
         okText: 'Stop managing',
       });
@@ -47,12 +47,12 @@ function DomainItem({ domain, onReading }: { domain: DomainRow; onReading: (jobI
           <Link to="/domains" search={{ domains: name }} className="font-semibold break-all">
             {name}
           </Link>
-          {isBase && <Tag color="blue">Names of machines</Tag>}
+          {isBase && <Tag color="blue">Machine names</Tag>}
           {areNameserversOk === false && <Tag color="error">Other nameservers</Tag>}
           {managed && areNameserversOk === null && readAt && <Tag>Nameservers not checked</Tag>}
           {findingCount > 0 && (
             <Link to="/domains" search={{ domains: name, tab: isOnlyInOthers ? 'others' : 'names' }}>
-              <Tag color="warning">{findingCount} to look at</Tag>
+              <Tag color="warning">{findingCount} to review</Tag>
             </Link>
           )}
         </div>

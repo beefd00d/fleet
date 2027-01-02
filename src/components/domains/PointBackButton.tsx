@@ -18,7 +18,7 @@ export function PointBackButton({ move: { name, saveId, machineName } }: { move:
   return (
     <Popconfirm
       title={`Point ${name} back at ${machineName}?`}
-      description="Visitors go there again. Anything that was saved on the new machine in the meantime is not copied back."
+      description="Visitors go there again. Anything saved on the new machine in the meantime is not copied back."
       okText="Point back"
       onConfirm={() => void pointBack()}
       styles={{ root: { maxWidth: 360 } }}

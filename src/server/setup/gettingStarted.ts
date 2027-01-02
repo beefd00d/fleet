@@ -39,7 +39,10 @@ export function describeKeys({
 }): Progress {
   if (state === 'missing') return { state: 'missing', problem: null };
   if (state === 'unreadable') {
-    return { state: 'failing', problem: "Fleet's secret key is missing or has changed. Enter what was saved again" };
+    return {
+      state: 'failing',
+      problem: "Fleet's secret key is missing or has changed. Enter the saved credentials or URL again",
+    };
   }
   if (!check) return { state: 'untested', problem: null };
   const [problem = null] = check.problems;
@@ -51,7 +54,7 @@ const items: Item[] = [
   {
     key: 'central_machine',
     title: 'Fleet host',
-    purpose: 'Puts the machine that Fleet runs on in your list',
+    purpose: 'Adds the machine that Fleet runs on to your list',
     page: { to: '/machines/fleet-host' },
     read: (database) =>
       doneWhen(Boolean(database.select({ id: machine.id }).from(machine).where(eq(machine.isCentral, true)).get())),
@@ -59,7 +62,7 @@ const items: Item[] = [
   {
     key: reservedNamesItem,
     title: 'Reserved names',
-    purpose: 'Keeps Fleet from giving the names that you already use to a new machine',
+    purpose: 'Prevents new machines from getting names that you already use',
     page: { to: '/settings/general', hash: 'reserved-names-card' },
     read: (database) => doneWhen(listReservedNames(database).length > 0),
   },
@@ -73,14 +76,14 @@ const items: Item[] = [
   {
     key: 'porkbun',
     title: 'Porkbun',
-    purpose: 'Creates the names of your machines in DNS',
+    purpose: 'Creates DNS names for your machines',
     page: { to: '/settings/integrations', hash: 'porkbun-card' },
     read: (database, settings) => describeKeys(readPorkbunAccess(database, settings)),
   },
   {
     key: 'heartbeat',
     title: 'Heartbeat',
-    purpose: 'Lets an outside service tell you when Fleet itself is down',
+    purpose: 'Lets an external service alert you when Fleet itself is down',
     page: { to: '/settings/integrations', hash: 'heartbeat-card' },
     read: (database, settings) => describeKeys(readHeartbeatAccess(database, settings)),
   },
@@ -98,7 +101,7 @@ export type GettingStartedItem = ReturnType<typeof readGettingStarted>[number];
 
 export function changeSkipped(database: Database, key: string, isSkipped: boolean): ChangeResult {
   if (!items.some((item) => item.key === key)) {
-    return { ok: false, problem: 'Fleet does not know this item. Load the page again' };
+    return { ok: false, problem: 'Fleet does not know this item. Reload the page' };
   }
   if (isSkipped) markItemSkipped(database, key);
   else bringItemBack(database, key);

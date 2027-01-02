@@ -5,7 +5,7 @@ import type { ChangeResult, FormChange } from '../shared';
 import type { Database, Reader } from './database/connection';
 import { setting } from './database/schema';
 
-/** Null when it was never saved, or was saved in a form that this version of Fleet does not know. */
+/** Null when it was never saved, or was saved in a format that this version of Fleet does not recognize. */
 export function readSavedSetting<Schema extends z.ZodType>(
   database: Reader,
   key: string,
@@ -35,5 +35,5 @@ export function saveFormChange<Value>(
 ): ChangeResult {
   return isDeepStrictEqual(present, seen)
     ? save(value)
-    : { ok: false, problem: 'This was changed after you opened the page. Load the page again' };
+    : { ok: false, problem: 'This was changed after you opened the page. Reload the page' };
 }

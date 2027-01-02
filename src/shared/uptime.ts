@@ -24,12 +24,12 @@ const readWebAddress = (text: string): URL | null => {
 export const heartbeatAddressSchema = z
   .string()
   .trim()
-  .max(longestHeartbeatAddress, 'This is too long for an address')
+  .max(longestHeartbeatAddress, 'This address is too long')
   .refine((address) => readWebAddress(address) !== null, 'Starts with https:// or http://')
   .refine((address) => {
     const url = readWebAddress(address);
     return !url || (url.username === '' && url.password === '');
-  }, 'Fleet cannot use an address with a user name or password in it');
+  }, 'The address must not contain a user name or password');
 
 export const saveHeartbeatSchema = z.strictObject({ address: heartbeatAddressSchema });
 
@@ -88,8 +88,7 @@ const localName = /(?:^|\.)localhost$/;
 function readTarget(type: MonitorType, text: string): { target: string; host: string } | { problem: string } {
   if (!plainText.test(text) || neverTyped.test(text)) {
     return {
-      problem:
-        'Spaces, quotes and letters outside of English cannot be in an address. Write them in their encoded form',
+      problem: 'An address cannot contain spaces, quotes or non-ASCII characters. Use their percent-encoded form',
     };
   }
   if (type === 'http') {
@@ -168,13 +167,14 @@ function settleTarget<Fields extends CheckedFields>(fields: Fields, context: z.R
   if ('problem' in read) return refuse('target', read.problem);
   const { target, host } = read;
   const kind = readHostKind(host);
-  if (localName.test(host)) return refuse('target', 'This is the machine itself, from wherever it is checked');
+  if (localName.test(host))
+    return refuse('target', 'This address means the checking machine itself, wherever the check runs');
   if (kind === 'name' && reach === 'internet' && !host.includes('.')) {
-    return refuse('target', 'Visitors on the internet need the whole name, such as shop.example.dev');
+    return refuse('target', 'Visitors on the internet need the full name, such as shop.example.dev');
   }
   if (type === 'tcp' && fields.port === null) return refuse('port', 'Enter the port');
   if (type === 'http' && fields.expectedStatus.length === 0) return refuse('expectedStatus', 'Enter at least one code');
-  if (type !== 'tcp' && expect === 'closed') return refuse('expect', 'Only a port can be expected to be closed');
+  if (type !== 'tcp' && expect === 'closed') return refuse('expect', 'Only a port can have the expected state Closed');
   return {
     ...fields,
     target,
@@ -202,7 +202,7 @@ export const saveMonitorSchema = z
     machineId: idSchema.nullable(),
     intervalSeconds: z
       .int()
-      .min(shortestIntervalSeconds, 'Every 30 seconds is the most often that Fleet checks')
+      .min(shortestIntervalSeconds, 'Fleet checks at most every 30 seconds')
       .max(longestIntervalSeconds),
     failuresBeforeAlert: z.int().min(1).max(mostFailures),
   })
@@ -355,7 +355,7 @@ export const certificateWarningDays = 14;
 /** How its outage is told. A port that should be closed is not down when it is open. */
 export const wordOutage = ({ expect }: Pick<MonitorSettings, 'expect'>) =>
   expect === 'closed'
-    ? { label: 'Open', is: 'is open, and it should be closed', isOver: 'is closed again', lasted: 'open' }
+    ? { label: 'Open', is: 'is open, but should be closed', isOver: 'is closed again', lasted: 'open' }
     : { label: 'Down', is: 'is down', isOver: 'works again', lasted: 'down' };
 
 /** What is checked, in one line. */

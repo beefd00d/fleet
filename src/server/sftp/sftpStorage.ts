@@ -31,8 +31,9 @@ import {
   type SftpEndpoint,
 } from './sftpSnapshot';
 
-const noSecretKeyProblem = 'Fleet has no key to lock secrets with (FLEET_SECRET_KEY). Run install.sh again to get one';
-const noStorageProblem = 'This machine no longer exists, or it is no SFTP storage in use';
+const noSecretKeyProblem =
+  'Fleet has no key to encrypt secrets with (FLEET_SECRET_KEY). Run install.sh again to get one';
+const noStorageProblem = 'This machine no longer exists, or is not an SFTP storage in use';
 const noLoginProblem = 'Fleet has no login for this storage. Enter it first';
 
 export const isActiveStorage = (database: Reader, machineId: string) => {
@@ -66,7 +67,7 @@ export function saveSftpAccess(
       if (!isActiveStorage(transaction, machineId)) return { ok: false, problem: noStorageProblem };
       if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
       if (entered.authMethod === 'fleet_key' && !readFleetPublicKeys(transaction)) {
-        return { ok: false, problem: 'Fleet has no SSH key yet. The worker makes it when it starts' };
+        return { ok: false, problem: 'Fleet has no SSH key yet. The worker creates it when it starts' };
       }
       if (
         entered.authMethod === 'password' &&
@@ -75,7 +76,7 @@ export function saveSftpAccess(
       ) {
         return {
           ok: false,
-          problem: 'Enter the password. Fleet sends the one that it has to no other host, port or user',
+          problem: 'Enter the password. Fleet does not send the saved password to a different host, port or user',
         };
       }
       const before = readSftpEndpoint(transaction, machineId);
@@ -147,7 +148,7 @@ export const startSftpHostKeyReading = (database: Database, machineId: string) =
 /** **Test again**: the only way back after a refused login or another fingerprint. */
 export const startSftpTest = (database: Database, machineId: string) =>
   startJob(database, machineId, 'test_sftp_login', ({ hostKey }) =>
-    hostKey ? null : 'Compare the fingerprint first. Fleet does not log in before that',
+    hostKey ? null : 'Compare the fingerprint first. Fleet does not log in until you have',
   );
 
 /** Only the fingerprint that the page showed and that the worker read last. */
@@ -163,7 +164,7 @@ export function confirmSftpHostKey(
       const shown = snapshot?.shownHostKey;
       if (!endpoint || !isActiveStorage(transaction, machineId)) return { ok: false, problem: noStorageProblem };
       if (!shown || fingerprintOf(shown) !== fingerprint) {
-        return { ok: false, problem: 'The storage shows another fingerprint now. Load the page again and compare it' };
+        return { ok: false, problem: 'The storage now shows a different fingerprint. Reload the page and compare it' };
       }
       if (hasJobAhead(transaction, machineId)) return { ok: false, problem: busyProblem };
       updateEndpoint(transaction, machineId, { hostKey: shown, status: 'untested' });
@@ -199,7 +200,7 @@ export const watchFolder = (database: Database, { machineId, ...wanted }: Folder
   changeEndpoint(database, machineId, (transaction, { watchedFolders }) => {
     const known = watchedFolders.find(({ path }) => path === wanted.path);
     if (!known && watchedFolders.length >= mostWatchedFolders) {
-      return { ok: false, problem: `Fleet watches at most ${mostWatchedFolders} folders of one storage` };
+      return { ok: false, problem: `Fleet watches at most ${mostWatchedFolders} folders per storage` };
     }
     const folder = { ...wanted, lastChangeAt: known?.lastChangeAt ?? null };
     updateEndpoint(transaction, machineId, {
@@ -244,7 +245,7 @@ export const unwatchFolder = (
 export const saveSftpCapacity = (database: Database, { machineId, capacityGb }: SftpCapacity, actor: string) =>
   changeEndpoint(database, machineId, (transaction, { capacitySource }) => {
     if (capacitySource === 'detected') {
-      return { ok: false, problem: 'The server says itself how large the storage is' };
+      return { ok: false, problem: 'The server already reports how large the storage is' };
     }
     updateEndpoint(transaction, machineId, { capacityGb, capacitySource: 'entered' });
     // It was judged by the size before.

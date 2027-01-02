@@ -83,8 +83,8 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       sorter: byNumber(({ totalTime }) => totalTime ?? undefined),
       render: (_, { totalTime }) => formatOptional(totalTime),
     },
-    { title: 'Took', children: spreadColumns('duration') },
-    ...(hasWaiting ? [{ title: 'Waited before', children: spreadColumns('waiting') }] : []),
+    { title: 'Duration', children: spreadColumns('duration') },
+    ...(hasWaiting ? [{ title: 'Wait before start', children: spreadColumns('waiting') }] : []),
     {
       title: 'Last run',
       key: 'last',
@@ -100,7 +100,7 @@ export function DiagnosticsList({ rows, perMachine, hasWaiting, onOpen }: Diagno
       ),
     },
   ];
-  const nothing = <Empty description="No runs in this time" />;
+  const nothing = <Empty description="No runs in this period" />;
   return (
     <>
       <div className="hidden md:block">

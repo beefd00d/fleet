@@ -12,7 +12,7 @@ export function DiskList({ machine }: { machine: MachinePage }) {
       {disks === null && filesystems.length > 0 && (
         <p className="mt-0 mb-4 text-text-secondary">
           {machine.virtualization === 'lxc'
-            ? 'A container uses the disks of the machine that it runs on, so only its filesystems are known.'
+            ? 'A container uses the disks of its host, so only its filesystems are known.'
             : 'The disks could not be read. These are the filesystems.'}
         </p>
       )}
@@ -22,7 +22,7 @@ export function DiskList({ machine }: { machine: MachinePage }) {
           type="info"
           showIcon
           className="mb-4"
-          title="Partitions, models and used space are not known. They need the current fleet-audit on the machine"
+          title="Partitions, models and used space are unknown. Reading them needs the current version of fleet-audit on the machine"
         />
       )}
       {disks !== null && disks.length > 0 && (
@@ -51,7 +51,7 @@ export function DiskList({ machine }: { machine: MachinePage }) {
         </Entries>
       )}
       {machine.spaceMeasuredAt && (
-        <p className="mb-0 text-text-secondary">Used and free space was read {machine.spaceMeasuredAt}.</p>
+        <p className="mb-0 text-text-secondary">Used and free space last read {machine.spaceMeasuredAt}.</p>
       )}
     </>
   );
@@ -117,7 +117,7 @@ function GroupItem({ group }: { group: GroupEntry }) {
         {isReadOnly && <ReadOnlyTag />}
       </Heading>
       <div className="mt-1 wrap-anywhere text-text-secondary">
-        {members.length > 0 && <div>Made of {members.join(', ')}</div>}
+        {members.length > 0 && <div>Members: {members.join(', ')}</div>}
         {use && <div>{use}</div>}
       </div>
       {space && <Space of={title} space={space} />}

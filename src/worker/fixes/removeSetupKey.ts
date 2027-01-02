@@ -36,7 +36,7 @@ export async function removeSetupKey(context: JobContext): Promise<string | null
     if (keys.length === 0) return null;
     await proveBeforeChange(context, wayIn);
     for (const access of keys) {
-      log(`Taking Fleet's key for the setup out of ${JSON.stringify(access.path)}`);
+      log(`Removing Fleet's setup key from ${JSON.stringify(access.path)}`);
       await makeChange(context, wayIn, { type: 'remove_access', access });
       // Kept, so that the page still offers to turn off the user.
       const ways = listAccess(database, wayIn.access.machineId).filter(
@@ -49,7 +49,7 @@ export async function removeSetupKey(context: JobContext): Promise<string | null
     return null;
   } catch (error) {
     signal.throwIfAborted();
-    const problem = `Fleet's key for the setup may still be there: ${describeError(error)}`;
+    const problem = `Fleet's setup key may still be there: ${describeError(error)}`;
     log(problem);
     return problem;
   }

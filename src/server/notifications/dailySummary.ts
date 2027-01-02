@@ -115,7 +115,7 @@ function listOpenFindings(
       const severity = (status === 'unknown' ? result.lastKnownSeverity : null) ?? result.severity;
       return isNews(machineId, severity, firstSeenAt)
         ? []
-        : [{ severity, text: `${place}: not as it should be: ${title}` }];
+        : [{ severity, text: `${place}: not as expected: ${title}` }];
     }
     return differences
       .filter((difference) => !isNews(machineId, difference.severity, new Date(difference.firstSeenAt)))

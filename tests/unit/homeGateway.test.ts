@@ -297,7 +297,7 @@ describe('a machine behind the gateway', () => {
     expect(ports.probe).not.toHaveBeenCalled();
     mark('off-100.64.0.5');
     for (const task of [readMachine, quickCheck]) {
-      await expect(task(reading)).rejects.toThrow('The home gateway harbor does not answer');
+      await expect(task(reading)).rejects.toThrow('The home gateway harbor does not respond');
     }
     expect(stateOf('firewall_on')).toMatchObject({ state: 'unknown' });
   });
@@ -305,15 +305,15 @@ describe('a machine behind the gateway', () => {
   it('says that the gateway is the reason when it does not answer or has another key', async () => {
     saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
     mark('off-100.64.0.5');
-    expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor does not answer') });
+    expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor does not respond') });
     mark('changed-100.64.0.5');
-    expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor shows another') });
+    expect(await read()).toEqual({ problem: expect.stringContaining('The home gateway harbor shows a different') });
   });
 
   it('is refused in the scheduled check with a clear text when it has another key', async () => {
     saveWay(serverId, homeAddress, { hostKey: keyOf('B') });
     mark(`changed-${homeAddress}`);
-    const problem = `The fingerprint of ${homeAddress} is not the one that you confirmed`;
+    const problem = `The fingerprint of ${homeAddress} is not the one you confirmed`;
     expect(await read()).toEqual({ problem: expect.stringContaining(problem) });
     expect(findWayIn(database, serverId, adminUser)?.status).toBe('working');
   });
@@ -403,7 +403,7 @@ describe('the network check', () => {
     const router = addAtHome('router', { kind: 'network_device', primaryRoleId: null }).id;
     mark(`off-${homeAddress}`);
     await check();
-    expect(stateOf(router)).toMatchObject({ isUp: null, problem: expect.stringContaining('never answered') });
+    expect(stateOf(router)).toMatchObject({ isUp: null, problem: expect.stringContaining('never responded') });
     execFileSync('rm', [join(fakes, `off-${homeAddress}`)]);
     mark('page');
     await check();
@@ -419,7 +419,7 @@ describe('the network check', () => {
     // A gateway that is off says nothing about what is behind it.
     mark('off-100.64.0.5');
     await check();
-    expect(stateOf(router)).toMatchObject({ isUp: null, problem: expect.stringContaining('harbor does not answer') });
+    expect(stateOf(router)).toMatchObject({ isUp: null, problem: expect.stringContaining('harbor does not respond') });
   });
 
   it('asks a device with a public address from here', async () => {
@@ -476,7 +476,7 @@ describe('the network check', () => {
     const moved = database.select().from(machine).where(eq(machine.id, other.serverId)).get();
     database.update(machine).set({ locationId: moved?.locationId }).where(eq(machine.id, serverId)).run();
     await check();
-    expect(stateOf(serverId)).toMatchObject({ isUp: null, problem: expect.stringContaining('never answered') });
+    expect(stateOf(serverId)).toMatchObject({ isUp: null, problem: expect.stringContaining('never responded') });
   });
 
   it('believes only lines of the expected form', () => {
@@ -627,7 +627,7 @@ describe('the open ports of a home', () => {
     const target = database.select().from(machine).where(eq(machine.id, gatewayId)).get();
     if (!target) throw new Error('No gateway');
     const outside = { answers: [], problems: [], notChecked: [] };
-    const found = { machine: target, audit: { problem: 'no answer in time' }, outside, now: new Date() };
+    const found = { machine: target, audit: { problem: 'no response in time' }, outside, now: new Date() };
     database.transaction((transaction) => saveResults(transaction, readSubject(transaction, settings, found)));
     expect(readPorts()).toEqual(before);
     expect(messages()).toHaveLength(1);
@@ -809,7 +809,7 @@ describe('the open ports of a home', () => {
     await check();
     expect(openPorts()).toEqual([22]);
     say('203.0.113.6', '203.0.113.5', '203.0.113.4', '203.0.113.3');
-    await expect(check()).rejects.toThrow('changed during the look');
+    await expect(check()).rejects.toThrow('changed twice during the check');
     // What was found before stays, with the reason why it is old.
     expect(readHomePorts(database, gatewayId)?.data).toMatchObject({
       openPorts: [{ port: 22 }],
@@ -865,7 +865,7 @@ describe('the open ports of a home', () => {
   it('does not believe a provider that answers on every port', async () => {
     say(publicAddress, publicAddress);
     ports.probe.mockResolvedValue('open');
-    await expect(check()).rejects.toThrow('Nearly every port answers');
+    await expect(check()).rejects.toThrow('Nearly every port responds');
     expect(database.select().from(notification).all()).toEqual([]);
   });
 

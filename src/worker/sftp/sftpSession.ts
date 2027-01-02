@@ -70,16 +70,16 @@ function explainEnd(login: SftpLogin, end: SessionEnd): SftpFailure {
       return new SftpFailure(
         'refused',
         isWithPassword
-          ? `${host} did not accept the password. It may be wrong, or too old`
+          ? `${host} did not accept the password. It may be wrong or expired`
           : `${host} did not accept Fleet's key for this user`,
       );
     }
     // That can hide the line which says that the login was tried.
-    if (isFlooded) return new SftpFailure('refused', `${host} sent far more than a login needs, so Fleet stopped`);
+    if (isFlooded) return new SftpFailure('refused', `${host} sent far more data than a login needs, so Fleet stopped`);
     if (changedHostKey.test(log)) {
       return new SftpFailure(
         'host_key_changed',
-        `The fingerprint of ${host} is not the one that you confirmed, so Fleet stopped before the login`,
+        `The fingerprint of ${host} is not the one you confirmed, so Fleet stopped before the login`,
       );
     }
     if (methodNotOffered.test(log)) {
@@ -89,34 +89,34 @@ function explainEnd(login: SftpLogin, end: SessionEnd): SftpFailure {
       );
     }
     if (/Could not resolve hostname/i.test(log)) {
-      return new SftpFailure('unreachable', `There is no address for the name ${host}`);
+      return new SftpFailure('unreachable', `The name ${host} has no address in DNS`);
     }
     if (/Connection refused/i.test(log)) {
-      return new SftpFailure('unreachable', `Nothing answers on port ${port} of ${host}`);
+      return new SftpFailure('unreachable', `Nothing responds on port ${port} of ${host}`);
     }
     if (/no matching (host key type|key exchange method|cipher|MAC) found/i.test(log)) {
-      return new SftpFailure('unreachable', `${host} offers only old encryption that Fleet does not use`);
+      return new SftpFailure('unreachable', `${host} offers only outdated encryption that Fleet does not use`);
     }
     if (connectionClosed.test(log)) {
       return new SftpFailure(
         'unreachable',
-        `${host} ended the connection before the login. Some servers do so for a while after many connections`,
+        `${host} ended the connection before the login. Some servers do this for a while after many connections`,
       );
     }
-    return new SftpFailure('unreachable', `${host} does not answer on port ${port}`);
+    return new SftpFailure('unreachable', `${host} does not respond on port ${port}`);
   }
-  if (hasTimedOut) return new SftpFailure('unreachable', `${host} did not answer in time after the login`, true);
+  if (hasTimedOut) return new SftpFailure('unreachable', `${host} did not respond in time after the login`, true);
   if (!isFlooded && !(error instanceof SftpError)) throw error;
   const kind = error instanceof SftpError && !isFlooded ? error.kind : 'answer';
   if (kind === 'closed' && hasBegun) {
     return new SftpFailure('unreachable', `${host} ended the connection while Fleet was reading`, true);
   }
   if (kind === 'closed') {
-    const reasons = 'The password may have expired, or this user may not use SFTP';
-    return new SftpFailure('folder', `The login works, but ${host} starts no SFTP. ${reasons}`, true);
+    const reasons = 'The password may have expired, or this user may not be allowed to use SFTP';
+    return new SftpFailure('folder', `The login works, but ${host} does not start SFTP. ${reasons}`, true);
   }
   if (kind === 'answer') {
-    return new SftpFailure('folder', `The login works, but ${host} does not answer as an SFTP server does`, true);
+    return new SftpFailure('folder', `The login works, but ${host} does not respond like an SFTP server`, true);
   }
   return new SftpFailure('folder', `The login works, but the folder ${(error as SftpError).message}`, true);
 }

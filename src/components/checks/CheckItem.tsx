@@ -6,7 +6,7 @@ import { FixButton } from '../fixes/FixButton';
 import { AcceptButton } from './AcceptButton';
 import { severityColors, severityLabels, stateLabels } from './checkText';
 
-const describeActual = ({ actual }: ShownDifference) => actual ?? 'Not there any more';
+const describeActual = ({ actual }: ShownDifference) => actual ?? 'No longer there';
 const describeAccepted = ({ actual, expected }: ShownDifference) => actual ?? `Without: ${expected ?? 'unknown'}`;
 
 /** One check of one machine, with what is not as expected and what the owner can do about it. */
@@ -35,7 +35,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
                 <div>
                   Found: <strong>{describeActual(difference)}</strong>
                 </div>
-                <div>Expected: {difference.expected ?? 'nothing like this'}</div>
+                <div>Expected: {difference.expected ?? 'not present'}</div>
                 <div className="text-text-secondary">
                   <LinkedText text={difference.meaning} />
                 </div>
@@ -60,7 +60,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
         )}
         {review && (
           <div className="mt-2">
-            <div>Nobody has said yet that this is right. Look at each line. Later changes are reported.</div>
+            <div>Nobody has confirmed this list yet. Review each line. Fleet reports any later change.</div>
             <ul className="my-2 max-h-72 overflow-y-auto pl-5">
               {review.lines.map((line, index) => (
                 // Two of them can read the same.
@@ -74,7 +74,7 @@ export function CheckItem({ check, isWithMachine = false }: { check: ShownCheck;
         )}
         {note && (
           <div className="mt-1 wrap-anywhere text-text-secondary">
-            <LinkedText text={unknownSince ? `Not all of it could be read since ${unknownSince}: ${note}` : note} />
+            <LinkedText text={unknownSince ? `Part of this could not be read since ${unknownSince}: ${note}` : note} />
           </div>
         )}
       </li>

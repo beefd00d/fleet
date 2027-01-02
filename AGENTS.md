@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.45.0 |
+| Version | 0.47.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:47 CST |
+| Last modified | 2027-01-01 17:31 CST |
 
 ## What Fleet is
 
@@ -54,8 +54,8 @@ to build. This file and `docs/` describe only what exists now.
   Pulse, and its public addresses are tried from outside. With a read-only key on the tab TrueNAS, an extra beyond the spec, Fleet also asks it directly. The one job that changes it is the setup with a temporary key of an administrator, which Fleet deletes at the end: see "The setup of a TrueNAS system" in `docs/architecture.md`.
 - For a machine without SSH: server functions that make a key to join the tailnet, find the machine there and test a login.
   The screens before a setup use them.
-- Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are no machines but rows of `guest`, shown on the page of the
-  node, entered by nobody and never touched.
+- Proxmox nodes have a setup of their own, `bootstrap/proxmox.yml`. Their guests are rows of `guest`, not machines. Fleet finds them and
+  shows them on the node's page, and never changes them.
 - `docker/`: images for `web` and `worker`. `.github/workflows/` tests, builds, signs and publishes them, and the
   `fleet_app` role installs them.
 
@@ -101,6 +101,7 @@ to build. This file and `docs/` describe only what exists now.
 - `docs/integrations.md`: per outside service: endpoints, permissions, version tested, surprises
 - `docs/security.md`: who can reach what, sign-in, why each protection exists
 - `docs/testing.md`: how to run each kind of test, including on real servers
+- `docs/writing.md`: how to word labels, messages and guides, and the one term for each thing. Read it before you write a text for the screen
 - `docs/operations.md`: the `fleet` command, backup, restore, update, go back, common failures, making a release
 
 Other files: `PROGRESS.md` (state of the build), `DECISIONS.md` (choices and reasons), `TODO.md` (what only

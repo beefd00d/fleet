@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.123.0 |
+| Version | 0.127.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:48 CST |
+| Last modified | 2027-01-01 18:01 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -365,9 +365,9 @@ forgotten (one whose deletion has no answer yet stays until the next reading), a
 
 **The owner chooses** (`settleOutsideChange`), and sends the record that the page showed. It is refused when anything of it is different by now.
 
-- **Keep what is at Porkbun** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
+- **Keep Porkbun's version** changes only the database. The machine is found again from the address. The name of a machine becomes a record that Fleet
   does not manage, because `publishMachineNames` would report it as a conflict for ever. One that was *deleted* comes back with the next setup of the machine, and the page says so.
-- **Put the value of Fleet back** queues `change_records`.
+- **Restore Fleet's version** queues `change_records`.
 
 **An extra A or AAAA record of others** beside a name can be deleted from the page, one at a time (`deleteRecords`, with `mayDelete` in `findSeenRows`). That is the only change that Fleet makes to a record it does not manage, and the way out
 when a name cannot be taken over (`findTakeOverProblem` in `takeOver.ts`). NS and SOA records never. **Undo** cannot put it back while the name has another address, and makes it a record of Fleet when it has none.
@@ -772,12 +772,12 @@ up, and always for a draft or a failed setup: the screens then say what is missi
   can be a ban, and the commands that end it have the address in `fleetAddresses`. Over the tailnet the owner fills it in,
   because Fleet comes from another address there.
 - **A machine that joins by hand** needs one command, which turns on Tailscale SSH. For a Proxmox node the command leaves it off.
-- `findOnTailnet` then finds the machine, and the form opens with its address and "Through Tailscale SSH", which fixes port 22 and
+- `findOnTailnet` then finds the machine, and the form opens with its address and "With Tailscale SSH, without a password or key", which fixes port 22 and
   root. When it cannot, the owner enters the address. One from before a reinstall may still be on the list.
 - **Why Tailscale SSH fails** is in `src/worker/ssh.ts`: `tailscale_ssh_refused` (the page shows the rule for the policy),
   `tailscale_ssh_off`, `tailscale_ssh_blocked` (an install from before the exception in the firewall) and `not_on_tailnet`.
 - Private addresses are not offered, because Fleet is outside those networks, except for a machine whose home has a gateway. `canConnectTo` in `ConnectionForm.tsx` is the rule.
-- **A wrong address** is corrected in the form: **Use another address** opens the `AddressForm` of the page of the machine, which saves
+- **A wrong address** is corrected in the form: **Use a different address** opens the `AddressForm` of the page of the machine, which saves
   it with `addMachineAddress`, and the form then chooses it. While a job waits, **Change the connection** stops the job first.
   An address that was added after the last try, also on the page of the machine, is the one that the form starts with (`newAddressId`),
   unless that try ended with a working login. A public one keeps the port and user of that try. One that is no longer on the machine is not offered, and can be entered again.
@@ -977,7 +977,7 @@ identifier, purpose and `alsoSearched` (`machineFilters.ts`). The guests of a Pr
 | `healthy` | None of these |
 | `offline` | Not in the spec's table. A machine with `always_on` false that is off: grey, no reasons besides that, and in none of the counts. Also with a critical finding, because nobody can reach it or repair it then |
 
-- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Old data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
+- **"Old" is only what `readOldestAcceptable` says** for the poll, so a slower schedule makes nothing old too early. Old data never makes a machine down or healthy. It stays on the page with its age: "Outdated data" beside the numbers, `OldDataNotice` above the table, and one line for each service on the page of the machine.
 - **Pulse and Tailscale are no alert before they have an access** (`isSetUp` in `serviceHealth.ts`). Saving one clears the old problem and asks for a poll at once (`readSoon`), so the dashboard never says "not set up" about one that is.
 - **Two services disagree only when they were read at about the same time,** within 15 minutes. With a slow schedule for one of them the newer reading counts.
 - **Disk and RAM are judged only from current data.** The end of a Tailscale key also from old data, because its date does not change by itself. Traffic comes from `traffic_period`; while the counting method is unknown, in and out count together.
@@ -1163,7 +1163,7 @@ What the stored data cannot show, and the page says:
 
 - **Polls** have only the sums of each hour. So there is no list of their runs, their waits are not known, and their median and 95% are at most 9% off, marked with ≈. They count from the first hour that began in the period, and the page says since when they are counted at all. They are tasks of Fleet itself and take no place under a limit, so they are not in **Running at once**.
 - **Jobs that pause** (`hasJobPaused`): one that looks again later leaves its place, and only its first start and its end are kept. So they have no total and no typical run, and do not count as running. That is every benchmark, each name that is pointed, each update of several
-  machines and some restarts. Their times in the columns under Took include the pauses.
+  machines and some restarts. Their times in the columns under Duration include the pauses.
 - **Interrupted runs** have the next start of the worker as their end when it was killed, and nothing tells that from a stop in good order. So they count as running only at their start, and in no time.
 - **Waiting of a task** is only the part of `timings.waits.limit`, because no other reason goes away with a higher limit. Only its sum is kept, so it is drawn right before the start. When the task also waited for another task or a job on its machine, the wait for a place can have been earlier. What waits now is only in the memory of the worker.
 - **Waiting of a job** is all its time in the queue from 3 seconds on, because its reason is not kept.
@@ -1244,12 +1244,12 @@ The tab **Updates** (`src/components/machineUpdates/`) shows `update_state`, whi
 - **One machine at a time, whatever the limits of Settings > General allow** (they are beyond the spec, `DECISIONS.md` 277 and 278)**.** Section 6 of the spec wants it. The limits come on top: the installation on a machine is a job of its own and waits for a place.
 - **Each look is short.** The step returns `lookAgainIn`, so the job takes no place while it waits. It goes on after a restart of the worker, except in the middle of an installation: that job then ends as interrupted, although dpkg goes on, and so does the run. When the worker was off for over an hour, or a backup was restored, `endInterruptedJobs` ends the run before any job starts.
 - **A machine is done** when its job has succeeded, a full check that began after it has succeeded, it is not down, no finding is open that was not open before, except about updates, and no monitor of it is down that was up before. A monitor has 4 minutes to come back. The first machine is watched for 10 minutes. The check may take 20 minutes, and a machine may be silent for 10, because Tailscale is read only every 5.
-- **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Go on with the rest** takes all that are not done.
+- **Anything else ends the run.** The page then says for each machine: done, failed with the reason, not started, or not finished. The last one is a machine whose installation had begun when the run was cancelled or ended. **Continue with the rest** takes all that are not done.
 - **Cancelling** starts no other machine, and takes back an installation that is queued. One that runs goes on to its end.
 - A machine waits while another job of it, or an installation, restart or lockdown of one with the same main role, is under way, and while one of them has not been seen since a restart that did not end well. After an hour the run ends.
 - **Refused as a whole** when one of the machines is one that `findUpdatesProblem` refuses, or while another run goes on. No machine is restarted.
 - Alerts of monitors are quiet for a machine whose turn it is, through `findMachineOfRun`. See "Uptime".
-- **To refuse a machine only in these runs,** put the rule into `findRunProblem` (`updateRun.ts`), which the start, **Go on with the rest** and the question before use, and into `start` in `advanceRun.ts`, which asks again before each machine. Not into `findUpdatesProblem`: that also guards
+- **To refuse a machine only in these runs,** put the rule into `findRunProblem` (`updateRun.ts`), which the start, **Continue with the rest** and the question before use, and into `start` in `advanceRun.ts`, which asks again before each machine. Not into `findUpdatesProblem`: that also guards
   single installations, restarts and schedules. The page Updates knows only `canInstall`, so a reason there needs a field in `MachineUpdatesRow`.
 
 ### The restart window
@@ -1565,7 +1565,7 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 
 - **What was there before and is not there now is unknown, never fine.** Who breaks in could take away UFW, a program or a unit to end a finding. `settle` in `saveResults.ts` is the one place that decides what `notThere` means, for a check whose whole subject is gone. For a part of it the judge says so with `problem` or `cannotTell`: without an earlier result nothing, and with one the check is unknown and its
   open findings stay until the owner accepts them. Where nothing was open, the row goes after 90 days, or at once when another check says that the thing is gone (`saidBy`, such as `firewall_on` for the rules of UFW). `saidBy` does not count when `fleet-audit` does not look for the thing at all. **This is expected** on such a check (`isNotThere` in `check_result.actual`) ends it and adds nothing to `expected_state`, so the same fault is news when the thing comes back.
-- **Checks end only with `endChecks`.** It writes the event "Not checked any more" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
+- **Checks end only with `endChecks`.** It writes the event "No longer checked" when something was open. The code for TrueNAS and SFTP storage uses it too, such as after the owner removed a key. Never delete rows of `check_result` in another way, except in `leaveHome`, which keeps them for the next gateway.
 - A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
   `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
 - After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
@@ -1675,7 +1675,7 @@ Fleet only reads, and never repairs: no `fsck`, no scrub, no change to an array.
   - The checks note what is not read. After 6 hours behind, or with something lost, it is also a finding: "Some messages of the kernel were not read".
 - **"Became read-only" ends when the filesystem is mounted again.** `/proc/mounts` alone does not tell it: ext4 and XFS can still say `rw` there after they stopped themselves (seen with Ubuntu 24.04 and Debian 13). So the message of the stop counts until a message of a mount, a restart, or until all its mounts were shown as read-only and are not any more. "re-mounted" proves nothing: with Linux 6.8 `mount -o remount,noatime` works on a filesystem that stopped itself, and still nothing can be written.
 - **Two sources for one check** (`judgeFromEither`): memory and heat are judged from the messages of the kernel and from counters or sensors. One that cannot be read does not hide the other.
-- **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "Hardware is managed by the provider", and what nobody can see there.
+- **A check that a machine cannot have is absent,** such as the one for disks on a virtual machine. The tab then says "The hardware is managed by the provider", and what nobody can see there.
 - **Read-only** counts when `/etc/fstab` wants the place writable, or when the filesystem stopped itself. Findings from messages of the kernel end 7 days after the last one.
 - **The message for the provider** is made by `describeHardware`, only for a machine at a provider. It has the serial numbers on purpose. Fleet does not send it.
 
@@ -1982,7 +1982,7 @@ Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsFor
 schema of the server. It makes the card, the form and the button:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
-  A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Reset to default** of a `SettingCard` only fills in the fields. Filters that only change what is shown are no settings.
+  A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Fill in the defaults** on a `SettingCard` only fills in the fields, and **Save** is still needed. Filters that only change what is shown are no settings.
 - **Use `formChangeSchema` with `saveFormChange` in the server function.** The form sends the value that it was filled from, and is refused when another page has saved something since. It follows what is
   saved elsewhere while nothing is typed (`common/useSettingForm`). The message is "Saved", with what follows from it if that is not clear.
 - **Another shape stays outside of it,** instead of a property of `SettingCard` for one page: the reserved names, which send their text, and a schedule, whose form is a window.

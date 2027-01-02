@@ -30,7 +30,7 @@ export function LocationForm({ location, trigger, onSaved }: LocationFormProps) 
   return (
     <ModalForm<LocationValues>
       name={location ? 'location' : 'new-location'}
-      title={location ? 'Change this location' : 'Add a location'}
+      title={location ? 'Edit this location' : 'Add a location'}
       trigger={trigger}
       width={480}
       initialValues={location && { ...location, region: location.region ?? undefined }}
@@ -50,7 +50,7 @@ export function LocationForm({ location, trigger, onSaved }: LocationFormProps) 
         name="code"
         label="Code"
         placeholder="nyc"
-        extra="The last part of the identifier, such as app01.nyc. Only one place at a time can use a code."
+        extra="The last part of the identifier, such as nyc in app01.nyc. Each code can belong to only one location at a time."
         rules={[{ required: true, pattern: /^[a-z0-9]{3}$/, message: 'Use three lowercase letters or digits' }]}
       />
     </ModalForm>

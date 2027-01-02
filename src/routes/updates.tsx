@@ -19,8 +19,8 @@ function Updates() {
       title="Updates"
       content={
         <>
-          The updates of the systems of your machines. Choose machines to install them, or open one. New versions of
-          Fleet itself are in <Link to="/settings/updates">Settings &gt; Updates</Link>.
+          Operating system updates for your machines. Select machines to install them on, or open a single machine. New
+          versions of Fleet itself are in <Link to="/settings/updates">Settings &gt; Updates</Link>.
         </>
       }
     >

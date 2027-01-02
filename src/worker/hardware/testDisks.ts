@@ -98,20 +98,20 @@ async function testDisks(reading: MachineReading, kind: SelfTestKind): ReturnTyp
   if (!target || !isChecked(reading)) return { skipped: notChecked };
   if (target.isCentral) {
     return {
-      skipped: 'Fleet changes nothing on the machine that it runs on. Its page shows the commands under Hardware',
+      skipped: 'Fleet changes nothing on the Fleet host. The commands are on its Hardware tab',
     };
   }
   if (target.manageLevel !== 'manage')
-    return { skipped: 'Fleet only watches this machine, and a test puts load on its disks' };
+    return { skipped: 'Fleet only monitors this machine, and a test puts load on its disks' };
   const answer = await auditAlone(reading, 'health');
   if ('problem' in answer) throw new Error(`${target.name}: ${answer.problem}`);
   const audit = parseAudit(answer.audit);
-  if (!audit) throw new Error(`${target.name}: the answer of fleet-audit has a form that Fleet does not know`);
+  if (!audit) throw new Error(`${target.name}: fleet-audit returned data in a format that Fleet does not recognize`);
   const plan = planSelfTest(audit);
   if ('skipped' in plan) return plan;
 
   const access = findWayIn(database, machineId, settings.FLEET_ADMIN_USER);
-  if (!access) throw new Error(`${target.name}: Fleet has no login that works there`);
+  if (!access) throw new Error(`${target.name}: Fleet has no working login there`);
   const directory = mkdtempSync(join(tmpdir(), 'fleet-test-'));
   try {
     const files = writeKnownSshFiles({ directory, settings, protectSecret: () => undefined }, access);
@@ -124,9 +124,9 @@ async function testDisks(reading: MachineReading, kind: SelfTestKind): ReturnTyp
     });
     const state = output.trim().split('\n').at(-1);
     if (state === 'state=started') return undefined;
-    if (state === 'state=busy') return { skipped: 'The disks are still being tested, one after the other' };
+    if (state === 'state=busy') return { skipped: 'The disks are still being tested, one at a time' };
     const reason = problems.trim().split('\n').at(-1)?.slice(0, mostProblemCharacters);
-    throw new Error(`${target.name}: ${hasTimedOut ? 'no answer in time' : reason || 'the test did not start'}`);
+    throw new Error(`${target.name}: ${hasTimedOut ? 'no response in time' : reason || 'the test did not start'}`);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }

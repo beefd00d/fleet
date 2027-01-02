@@ -359,7 +359,7 @@ export function listRuns(database: Database, request: RunsRequest): { runs: Diag
         waits: waitReasons.flatMap((reason) => (waits[reason] ? [{ reason, milliseconds: waits[reason] }] : [])),
         reads: reads.map(({ machineId, ...read }) => ({
           ...read,
-          machineName: names.get(machineId) ?? 'A machine that was deleted',
+          machineName: names.get(machineId) ?? 'Deleted machine',
         })),
       };
     });

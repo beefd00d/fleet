@@ -31,10 +31,10 @@ export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProp
         <TypicalRuns {...{ times, chosen, onChoose }} />
       </div>
       <Typography.Paragraph type="secondary" className="mt-6 mb-0">
-        For all machines together. Press a bar to see its work in the table. Not counted: runs that were skipped,
-        cancelled or interrupted, and those that still go on.
+        All machines combined. Select a bar to show only that work in the table. Not counted: runs that were skipped,
+        cancelled or interrupted, or are still running.
         {paused.length > 0 &&
-          ` Left out, because they pause and Fleet does not record for how long: ${paused
+          ` Left out, because they pause and Fleet does not record how long: ${paused
             .map(({ title, runs }) => `${title} (${countOf(runs, 'run')})`)
             .join(', ')}.`}
         {pollsCountedSince &&
@@ -64,7 +64,7 @@ function TotalTimes({ times: { totals, rest }, chosen, onChoose }: WorkTimesChar
             ...rest,
             id: 'rest',
             title: 'Everything else',
-            label: countOf(rest.kinds, 'other kind of work', 'other kinds of work'),
+            label: countOf(rest.kinds, 'other type of work', 'other types of work'),
             isChosen: false,
           },
         ]
@@ -78,7 +78,7 @@ function TotalTimes({ times: { totals, rest }, chosen, onChoose }: WorkTimesChar
       summary={
         first ? `Most time: ${first.title}, ${formatDuration(totalOf(first))} in ${countOf(first.runs, 'run')}` : ''
       }
-      nothing="No finished runs in this time"
+      nothing="No finished runs in this period"
       axisTitle={`Total time of all runs (${unit})`}
       ticks={ticks.map(({ value, label }) => ({ label, place: value / top }))}
       legend={
@@ -142,8 +142,8 @@ function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: Work
           ? `Longest: ${first.title}, ${medianText(first)}, the median of ${first.runs < fewRuns ? 'only ' : ''}${countOf(first.runs, 'successful run')}`
           : ''
       }
-      nothing="No successful runs in this time"
-      axisTitle="Time of one run (logarithmic: compare the positions, not the lengths)"
+      nothing="No successful runs in this period"
+      axisTitle="Time of one run (logarithmic scale: read the axis, do not compare bar lengths)"
       ticks={ticks.map(({ value, label }) => ({ label, place: place(value) }))}
       legend={
         <>
@@ -155,9 +155,9 @@ function TypicalRuns({ times: { typical, fasterKinds }, chosen, onChoose }: Work
             Fewer than {fewRuns} runs
           </LegendEntry>
           <span>
-            Only runs that succeeded. The table also counts failed ones.
-            {typical.some(({ isApproximate }) => isApproximate) && ' Values with ≈ are at most 9% off.'}
-            {fasterKinds > 0 && ` ${countOf(fasterKinds, 'faster kind of work', 'faster kinds of work')} not shown.`}
+            Successful runs only. The table also counts failed runs.
+            {typical.some(({ isApproximate }) => isApproximate) && ' Values marked ≈ are within 9%.'}
+            {fasterKinds > 0 && ` ${countOf(fasterKinds, 'faster type of work', 'faster types of work')} not shown.`}
           </span>
         </>
       }

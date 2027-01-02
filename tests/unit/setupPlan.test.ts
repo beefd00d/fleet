@@ -37,11 +37,11 @@ describe('findSetupProblem', () => {
     expect(find(prepared.addNode({ ...values, identifier: 'pve02.nyc' }).id)).toContain('does not have the settings');
     const trueNas = { name: 'harbor', sequence: 1, lifecycle: 'draft', primaryRoleId: prepared.trueNas.id } as const;
     expect(find(prepared.addMachine({ ...trueNas, identifier: 'nas01.nyc' }).id)).toBe(
-      'Fleet sets up a TrueNAS system only with a temporary key, on its tab TrueNAS',
+      'Fleet sets up a TrueNAS system only with a temporary key, on its TrueNAS tab',
     );
     expect(find(machineId)).toContain('does not have the settings');
     database.update(machine).set({ kind: 'sftp' }).where(eq(machine.id, machineId)).run();
-    expect(find(machineId)).toBe('SFTP storage is only a login, so there is nothing for Fleet to set up');
+    expect(find(machineId)).toBe('SFTP storage is only a login, so there is nothing to set up');
   });
 });
 
@@ -100,17 +100,19 @@ describe('readSetupPlan', () => {
     const plan = readSetupPlan(database, machineId, settings);
     expect(plan?.steps.map(({ key }) => key)).toEqual(jobStepKeys.set_up_proxmox_node);
     expect(plan?.warning).toContain('does not update Proxmox, restart the node or touch a guest');
-    expect(plan?.permanent.join()).toContain('only Tailscale and the console of the provider let you in');
+    expect(plan?.permanent.join()).toContain("only over Tailscale or through the provider's console");
     expect(readStep('proxmox_firewall')).toMatchObject({ skipped: null });
     expect(readStep('proxmox_firewall')?.effect).not.toContain('home network');
     database.update(machine).set({ hosting: 'home' }).where(eq(machine.id, machineId)).run();
     expect(readStep('proxmox_firewall')).toMatchObject({ skipped: null });
     expect(readStep('proxmox_firewall')?.effect).toContain('SSH from the home network');
-    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).toContain('the home network and the screen');
+    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).toContain(
+      'from the home network or at the node',
+    );
 
     settings = { ...settings, FLEET_TAILSCALE_CLIENT_ID: undefined, FLEET_TAILSCALE_CLIENT_SECRET: undefined };
     expect(readStep('proxmox_firewall')?.skipped).toContain('no port of the node is closed');
     expect(readStep('proxmox_ssh')?.skipped).toContain('passwords stay on');
-    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).not.toContain('only Tailscale');
+    expect(readSetupPlan(database, machineId, settings)?.permanent.join()).not.toContain('only over Tailscale');
   });
 });

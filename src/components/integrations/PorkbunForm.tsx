@@ -29,7 +29,7 @@ function PorkbunForm() {
   const change = useChange();
   const save = async (keys: PorkbunKeys) => {
     setBusyWith('save');
-    if (await change(() => saveKeysOfPorkbun({ data: keys }), 'Porkbun accepts the keys. They are saved')) {
+    if (await change(() => saveKeysOfPorkbun({ data: keys }), 'Porkbun accepted the keys. Keys saved')) {
       form.resetFields();
     }
     setBusyWith(null);
@@ -42,13 +42,13 @@ function PorkbunForm() {
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
-        Fleet creates the names of your machines and changes other records in DNS at Porkbun. Create a key on{' '}
+        Fleet creates your machines&apos; names and changes other DNS records at Porkbun. Create a key on{' '}
         <a href={keysPage} target="_blank" rel="noreferrer">
-          Porkbun&apos;s page for API keys
+          Porkbun&apos;s API key page
         </a>
-        , with the DNS permission only. The key has to cover every domain whose records Fleet should manage, and{' '}
-        {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'} is one of them. Which of them Fleet may
-        change is chosen in one place, on the page <Link to="/domains">Domains</Link>.
+        , with only the DNS permission. The key must cover every domain whose records Fleet should manage, and{' '}
+        {baseDomain ? <code>{baseDomain}</code> : 'the domain of your machines'} is one of them. You choose which of
+        them Fleet may change on the <Link to="/domains">Domains</Link> page.
       </p>
       <div>
         <GuideLink to={guideLinks.porkbunKeys}>How to create the key</GuideLink>
@@ -61,8 +61,8 @@ function PorkbunForm() {
       ))}
       {check?.seenFrom && (
         <Typography.Text type="secondary">
-          Porkbun sees Fleet at <CopyableAddress address={check.seenFrom} />. Limit the key to this address there, so
-          that nobody else can use it.
+          Porkbun sees Fleet at <CopyableAddress address={check.seenFrom} />. Restrict the key to this address at
+          Porkbun, so nobody else can use it.
         </Typography.Text>
       )}
       <Form form={form} name="porkbun-keys" layout="vertical" onFinish={(keys) => void save(keys)}>
@@ -94,9 +94,9 @@ function PorkbunForm() {
           {state !== 'missing' && (
             <Popconfirm
               title="Remove the keys from Fleet?"
-              description="Records that exist stay. Delete the key at Porkbun too."
+              description="Existing records stay. Delete the key at Porkbun too."
               okText="Remove"
-              onConfirm={() => void change(() => removeKeysOfPorkbun(), 'The keys are removed')}
+              onConfirm={() => void change(() => removeKeysOfPorkbun(), 'Keys removed')}
             >
               <Button danger>Remove</Button>
             </Popconfirm>

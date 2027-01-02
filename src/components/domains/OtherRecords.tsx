@@ -39,7 +39,7 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
   // Here and not in the row, which goes away with its record while the dialog may still hold what was entered.
   const [edited, setEdited] = useState<{ record: RecordInDomain; isOpen: boolean } | null>(null);
   const edit = (record: RecordInDomain) => setEdited({ record, isOpen: true });
-  const nothingFound = <Empty description={others.length === 0 ? 'No other records' : 'No record fits'} />;
+  const nothingFound = <Empty description={others.length === 0 ? 'No other records' : 'No matching records'} />;
   return (
     <>
       <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
@@ -49,7 +49,7 @@ export function OtherRecords({ domains, chosen }: { domains: readonly DomainRow[
             <Select
               mode="multiple"
               aria-label="Types"
-              placeholder="No type chosen"
+              placeholder="No type selected"
               className="min-w-48"
               value={shownTypes}
               onChange={(wanted) =>
@@ -197,7 +197,7 @@ const managedText = ({ owner, isReadOnly }: OtherRecord, managed: string, notMan
 function RecordName({ record: { name, isMachineName, isForEmail } }: { record: OtherRecord }) {
   return (
     <>
-      <CopyableText text={name} /> {isMachineName && <Tag>Name of the machine</Tag>}
+      <CopyableText text={name} /> {isMachineName && <Tag>Machine name</Tag>}
       {isForEmail && <Tag color="gold">Email</Tag>}
     </>
   );

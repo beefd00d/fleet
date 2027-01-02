@@ -47,10 +47,10 @@ test('from an empty database to the first new machine', async ({ page, startOwnF
   await panel.getByRole('link', { name: 'Reserved names' }).click();
   await expect(page).toHaveURL(/\/settings\/general#reserved-names-card$/);
   const reserved = page.getByTestId('reserved_names');
-  await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nNot a name!');
+  await reserved.getByLabel('One name per line').fill('copper app01.nyc\nNot a name!');
   await expect(reserved.getByText('Line 2')).toBeVisible();
   await expect(reserved.getByRole('button', { name: 'Save', exact: true })).toBeDisabled();
-  await reserved.getByLabel('One name on each line').fill('copper app01.nyc\nmarble');
+  await reserved.getByLabel('One name per line').fill('copper app01.nyc\nmarble');
   await reserved.getByRole('button', { name: 'Save', exact: true }).click();
   await expect(page.getByText('Saved', { exact: true })).toBeVisible();
 
@@ -129,9 +129,9 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   };
 
   // A machine that does not exist yet cannot have a name already.
-  await goToName("I haven't ordered it yet");
+  await goToName('I have not ordered it yet');
   await page.getByLabel('Choose a name').fill('marble');
-  await expect(page.getByText('so a machine has it already')).toBeVisible();
+  await expect(page.getByText('so another machine already has it')).toBeVisible();
   await expect(page.getByRole('checkbox')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Reserve this name' })).toBeDisabled();
 
@@ -139,7 +139,7 @@ test('a machine that has a reserved name already is added with it', async ({ pag
   const save = page.getByRole('button', { name: 'Add this machine' });
   await page.getByLabel('Choose a name').fill('copper');
   await page.getByRole('checkbox', { name: 'Yes, this is copper' }).check();
-  await expect(page.getByText('It gets app01.lon, and not sto03.fra')).toBeVisible();
+  await expect(page.getByText('It gets app01.lon instead of sto03.fra')).toBeVisible();
   await expect(save).toBeEnabled();
   // The answer was about the other name.
   await page.getByLabel('Choose a name').fill('marble');
@@ -278,7 +278,7 @@ test('an installation that finished the setup of an earlier version shows no pan
   await expect(panelOf(page)).toHaveCount(0);
 });
 
-test('the machine that Fleet runs on takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
+test('the Fleet host takes the name that was reserved for it', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet({
     prepare: (database) => database.insert(reservedLabel).values({ name: 'marble', identifier: 'mgt07.nyc' }).run(),
   });

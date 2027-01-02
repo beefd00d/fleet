@@ -183,8 +183,8 @@ function describeDisks(
 }
 
 function describeUpdateProblem({ status, error }: z.infer<typeof updateSchema>): string | null {
-  if (error) return error.reason ?? 'TrueNAS could not look for updates';
-  return status ? null : 'TrueNAS does not say whether there is a newer version. It may wait for a restart';
+  if (error) return error.reason ?? 'TrueNAS could not check for updates';
+  return status ? null : 'TrueNAS does not report whether there is a newer version. It may be waiting for a restart';
 }
 
 const describeApp = ({ name, state, upgrade_available: hasUpdate, active_workloads: workloads }: App) => {
@@ -202,7 +202,10 @@ export async function readTrueNasData(client: TrueNasClient): Promise<TrueNasDat
     const { success, data, error } = schema.safeParse(answer);
     if (success) return data;
     const field = error.issues[0]?.path.join('.');
-    throw new TrueNasError('answer', `${name}: an answer that Fleet does not know${field ? `, at ${field}` : ''}`);
+    throw new TrueNasError(
+      'answer',
+      `${name}: a response that Fleet does not recognize${field ? `, at ${field}` : ''}`,
+    );
   };
   const ask = async <Schema extends z.ZodType>(method: string, schema: Schema, parameters?: unknown[]) =>
     parse(method, schema, await client.call(method, parameters));

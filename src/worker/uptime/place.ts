@@ -60,7 +60,7 @@ export interface Place {
   close: () => void;
 }
 
-export const cannotLookUp = 'This machine cannot look up names now';
+export const cannotLookUp = 'This machine currently cannot look up names';
 
 /** The name ends in a place where nobody can have it, and no name server can have the answer from before. */
 export const createUnusedName = () => `fleet-${randomBytes(8).toString('hex')}.com`;

@@ -8,8 +8,7 @@ import { openPlaces } from './openPlaces';
 const tryOnce: Step = async ({ database, job, log, settings, signal }) => {
   const { monitorTry } = jobParametersSchema.parse(job.parameters);
   if (!monitorTry) throw new StepFailure('This job does not say what to check');
-  if (settings.NODE_ENV !== 'production')
-    throw new StepFailure('Fleet asks nothing outside while it runs for development');
+  if (settings.NODE_ENV !== 'production') throw new StepFailure('Fleet sends no external requests in development mode');
   const { check } = monitorTry;
   const places = openPlaces(database, new Set(check.placeIds), settings);
   if (!places) throw new StepFailure(notRegistered);

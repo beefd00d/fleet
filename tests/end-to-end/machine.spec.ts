@@ -60,7 +60,7 @@ test('shows what a device answers, and the open ports of a home without its addr
       if (!gateway) throw new Error('No gateway');
       const found = {
         machine: gateway,
-        audit: { problem: 'Only the home was looked at' },
+        audit: { problem: 'Only the home address was checked' },
         outside: { answers: [], problems: [], notChecked: [] },
         homeLook: { openPorts, problem: null, notChecked: null },
         now,
@@ -88,15 +88,15 @@ test('shows what a device answers, and the open ports of a home without its addr
   await takeScreenshot(page, 'home-ports');
   await page.getByRole('region', { name: 'Open ports at home' }).getByRole('link', { name: 'Checks' }).click();
   await expect(page.getByRole('tab', { name: 'Checks' })).toHaveAttribute('aria-selected', 'true');
-  const finding = page.getByRole('listitem').filter({ hasText: 'No unexpected port answers at the home' });
+  const finding = page.getByRole('listitem').filter({ hasText: 'No unexpected port responds at the home address' });
   await expect(finding).toContainText('Port 8080 answers at the public address of the home');
   await expect(finding.getByRole('button', { name: 'This is expected' })).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'home-ports-finding');
   await openPage(page, address);
   await openMachine(page, 'machine-02');
-  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It answers in 3 ms');
-  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page answers');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Online. It responds in 3 ms');
+  await expect(page.getByRole('region', { name: 'Network check' })).toContainText('Its https page responds');
   await takeScreenshot(page, 'network-check');
 });
 
@@ -309,14 +309,14 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   await page.keyboard.press('Enter');
   await expect(detail(page, 'Renewal date')).toContainText('2027-03-01');
 
-  const resetDay = await edit(page, 'Traffic starts again on day');
-  await resetDay.getByLabel('Traffic starts again on day').fill('40');
+  const resetDay = await edit(page, 'Traffic resets on day');
+  await resetDay.getByLabel('Traffic resets on day').fill('40');
   await page.keyboard.press('Enter');
   await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
-  await resetDay.getByLabel('Traffic starts again on day').fill('5th');
+  await resetDay.getByLabel('Traffic resets on day').fill('5th');
   await page.keyboard.press('Enter');
   await expect(resetDay.getByRole('alert')).toHaveText('Enter a day from 1 to 31');
-  await expect(resetDay.getByLabel('Traffic starts again on day')).toHaveValue('5th');
+  await expect(resetDay.getByLabel('Traffic resets on day')).toHaveValue('5th');
   await page.keyboard.press('Escape');
 
   const allowance = await edit(page, 'Traffic allowance');
@@ -327,7 +327,7 @@ test('confirms a change of the costs, and one that changes a second field', asyn
   const unmetered = await edit(page, 'Unmetered traffic');
   await page.keyboard.press('Space');
   await page.keyboard.press('Enter');
-  await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB a month → empty']);
+  await expect(questionOn(page).getByRole('definition')).toHaveText(['no → yes', '20 TB per month → empty']);
   await takeScreenshot(page, 'machine-confirm');
   await questionOn(page).getByRole('button', { name: 'Cancel' }).click();
   await expect(questionOn(page)).toBeHidden();
@@ -490,7 +490,7 @@ test('notices a change from elsewhere', async ({ page, startOwnFleet }) => {
   await alwaysOn.getByRole('button', { name: 'Save' }).click();
   await expect(alwaysOn).toBeHidden();
   await purpose.getByRole('button', { name: 'Save' }).click();
-  await expect(purpose.getByRole('alert')).toContainText('The change was in another field');
+  await expect(purpose.getByRole('alert')).toContainText('Another field was changed');
   await purpose.getByRole('button', { name: 'Save' }).click();
   await expect(purpose).toBeHidden();
 

@@ -141,7 +141,7 @@ function prepareMonitors(database: Reader, isOwn: ReturnType<typeof eq> | undefi
       .map(({ fromMachineId, ok, error, statusCode, responseMs }) => ({
         name: machineNames.get(fromMachineId) ?? '',
         state: ok === null ? ('unknown' as const) : ok ? ('ok' as const) : ('failed' as const),
-        text: error ?? (statusCode === null ? 'Works' : `Works, answers with ${statusCode}`),
+        text: error ?? (statusCode === null ? 'Works' : `Works, responds with status ${statusCode}`),
         responseMs: ok ? responseMs : null,
         averageMs: averages.get(keyOf(monitorId, family, fromMachineId)) ?? null,
       })),

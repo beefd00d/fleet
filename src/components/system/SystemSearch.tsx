@@ -31,7 +31,7 @@ export function SystemSearch() {
       <SearchBox label="Such as openssl 3.0.13" value={text} onChange={setText} />
       <div aria-live="polite">
         {isSearching && isError && (
-          <Alert className="mt-3" type="error" showIcon title="The search did not work. Type it again" />
+          <Alert className="mt-3" type="error" showIcon title="The search failed. Try again" />
         )}
         {isSearching && data && !isError && <Findings findings={data.findings} total={data.total} />}
       </div>
@@ -40,12 +40,12 @@ export function SystemSearch() {
 }
 
 function Findings({ findings, total }: { findings: Finding[]; total: number }) {
-  if (total === 0) return <p className="mt-3 mb-0">No machine has this.</p>;
+  if (total === 0) return <p className="mt-3 mb-0">No results on any machine.</p>;
   return (
     <>
       <p className="mt-3 mb-2 text-text-secondary">
         {total > findings.length
-          ? `The first ${findings.length} of ${total} results. Add a word to see fewer.`
+          ? `The first ${findings.length} of ${total} results. Add a word to narrow them down.`
           : `${total} ${total === 1 ? 'result' : 'results'}.`}
       </p>
       <ul aria-label="Results" className="m-0 flex max-h-96 list-none flex-col gap-3 overflow-y-auto p-0">

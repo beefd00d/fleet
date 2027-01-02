@@ -39,22 +39,22 @@ export function InstallUpdates({ machineId, scope, packages }: Properties) {
             {names.length}: {names.join(', ')}.
           </p>
         ) : (
-          <p>Fleet knows of none that wait. The machine looks again before it installs.</p>
+          <p>Fleet knows of no waiting updates. The machine checks again before it installs.</p>
         )}
         {leftOut.length > 0 && (
           <p className="break-words">
-            Left out, because they interrupt more: {leftOut.map(({ name }) => name).join(', ')}. &quot;
+            Skipped, because they are more disruptive: {leftOut.map(({ name }) => name).join(', ')}. &quot;
             {installTitles.all}
-            &quot; takes them in.
+            &quot; includes them.
           </p>
         )}
         <ul className="pl-5">
           {interruptions.map((text) => (
             <li key={text}>{text}.</li>
           ))}
-          <li>A service can stop for a moment when its own package is updated.</li>
-          <li>What was published since the last look is installed too.</li>
-          <li>The machine is not restarted, also when it needs that afterwards.</li>
+          <li>A service can stop briefly when its own package is updated.</li>
+          <li>Updates published since the last check are installed too.</li>
+          <li>The machine is not restarted, even if it needs a restart afterwards.</li>
         </ul>
       </Modal>
     </>

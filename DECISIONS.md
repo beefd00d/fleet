@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:48 CST |
+| Last modified | 2027-01-01 18:01 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 

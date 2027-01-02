@@ -44,7 +44,7 @@ export async function askFor<Schema extends z.ZodType>(
   const { success, data } = schema.safeParse(await client.call(method, parameters));
   if (success) return data;
   // Never what TrueNAS said, because it can have a key in it.
-  throw new TrueNasError('answer', `${method}: TrueNAS gave an answer that Fleet does not know`);
+  throw new TrueNasError('answer', `${method}: TrueNAS sent a response that Fleet does not recognize`);
 }
 
 const appsSchema = z.array(
@@ -74,37 +74,39 @@ export async function planTailscale(
   if (app) {
     if (app.state !== runningState) {
       return blocked(
-        `The app "Tailscale" is there, but it does not run (${app.state}). Fleet changes no app that is there already`,
+        `The app "Tailscale" is installed, but it is not running (${app.state}). Fleet does not change existing apps`,
       );
     }
     const { network, tailscale } = await askFor(client, 'app.config', appSettingsSchema, [app.name]);
     return network.host_network && !tailscale.userspace
       ? { action: 'none' }
       : blocked(
-          'The app "Tailscale" is there, but it needs "Host Network" on and "Userspace" off. Fleet changes no app that is there already',
+          'The app "Tailscale" is installed, but it needs "Host Network" on and "Userspace" off. Fleet does not change existing apps',
         );
   }
   const saved = readTailscaleClient(settings);
   if (saved.state === 'unreadable') return blocked(unreadableClientProblem);
   if (saved.state === 'missing') {
-    return blocked('Fleet has no client of Tailscale. Enter one in Settings > Integrations first');
+    return blocked('Fleet has no Tailscale OAuth client. Enter one in Settings > Integrations first');
   }
   if (!/^[a-z0-9-]+$/.test(hostname)) {
-    return blocked('The name of this machine has signs that the app does not take. Only a-z, 0-9 and "-" work');
+    return blocked(
+      'The name of this machine contains characters that the app does not accept. Only a-z, 0-9 and "-" are allowed',
+    );
   }
   const { pool } = await askFor(client, 'docker.config', z.object({ pool: text.nullable() }));
   if (!pool) {
-    return blocked('TrueNAS has no pool for apps yet. Open "Apps" in TrueNAS, choose one, and look again');
+    return blocked('TrueNAS has no pool for apps yet. Open "Apps" in TrueNAS, choose one, and check again');
   }
   const { status } = await askFor(client, 'docker.status', z.object({ status: text }));
-  if (status !== runningState) return blocked(`The apps of TrueNAS do not run now (${status})`);
+  if (status !== runningState) return blocked(`Apps are not running in TrueNAS at the moment (${status})`);
   try {
     const parameters = [tailscaleApp, { train: appTrain }];
     const { latest_version: version } = await askFor(client, 'catalog.get_app_details', catalogEntrySchema, parameters);
     return { action: 'install', version, hostname, pool };
   } catch (error) {
     if (!(error instanceof TrueNasError)) throw error;
-    return blocked('TrueNAS cannot give the app "Tailscale" from its catalog. Check that TrueNAS reaches the internet');
+    return blocked('TrueNAS cannot find the app "Tailscale" in its catalog. Check that TrueNAS can reach the internet');
   }
 }
 
@@ -130,15 +132,15 @@ async function planUser(client: TrueNasClient): Promise<Planned<TrueNasPlan['use
   ]);
   if (!user) {
     return (await findReadOnlyGroup(client)) === null
-      ? { problem: `The group "${trueNasReadOnlyGroup}" is not there, or may do more than look` }
+      ? { problem: `The group "${trueNasReadOnlyGroup}" does not exist, or has more than read-only permissions` }
       : { action: 'create' };
   }
   const { roles, locked } = user;
-  if (locked) return { problem: `TrueNAS has a user "${pulseUsername}" already, and it is locked` };
+  if (locked) return { problem: `TrueNAS already has a user "${pulseUsername}", and it is locked` };
   return roles.length === 1 && roles[0] === readOnlyRole
     ? { action: 'none' }
     : {
-        problem: `TrueNAS has a user "${pulseUsername}" already, whose rights are not exactly "Readonly Admin". Fleet changes no user that is there already`,
+        problem: `TrueNAS already has a user "${pulseUsername}", whose permissions are not exactly "Readonly Admin". Fleet does not change existing users`,
       };
 }
 
@@ -155,7 +157,7 @@ async function planKey(client: TrueNasClient): Promise<Planned<TrueNasPlan['key'
   // The key of a user that was deleted has none any more, and does not work.
   return key.username === null || key.username === pulseUsername
     ? { action: 'replace' }
-    : { problem: `TrueNAS has an API key "${pulseKeyName}" of another user already` };
+    : { problem: `TrueNAS already has an API key "${pulseKeyName}" that belongs to another user` };
 }
 
 const webSettingsSchema = z.object({ ui_httpsport: z.int().positive() });
@@ -374,6 +376,6 @@ export async function planPulse(
   };
   const decided = decideConnection(plan, target.replacedConnectionId);
   if (decided.pulse.action !== 'add' || ofOtherUsers.length === 0) return decided;
-  const note = `Pulse has other TrueNAS systems already: ${ofOtherUsers.join(', ')}. If one of them is this one, delete it in Pulse first, so that it is not there twice`;
+  const note = `Pulse already has other TrueNAS systems: ${ofOtherUsers.join(', ')}. If one of them is this one, delete it in Pulse first, so it is not listed twice`;
   return { ...decided, notes: [note] };
 }

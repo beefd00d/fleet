@@ -18,7 +18,7 @@ test('the guides can be searched, read and downloaded', async ({ page }) => {
   await page.getByRole('searchbox', { name: 'Search the guides' }).fill('fleet-restore-ssh rescue');
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await page.getByRole('searchbox', { name: 'Search the guides' }).fill('nosuchword');
-  await expect(page.getByText('No guide has all of these words')).toBeVisible();
+  await expect(page.getByText('No guides contain all of these words')).toBeVisible();
   await page.getByRole('searchbox', { name: 'Search the guides' }).clear();
 
   const [download] = await Promise.all([
@@ -85,5 +85,5 @@ test('the menu leads to the guides', async ({ page }, { project }) => {
 
 test('there is no page for an unknown guide', async ({ page }) => {
   await openPage(page, '/guides/nothing');
-  await expect(page.getByText('There is no such page')).toBeVisible();
+  await expect(page.getByText('Page not found')).toBeVisible();
 });
