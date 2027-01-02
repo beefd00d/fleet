@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.98.0 |
+| Version | 0.99.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:37 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -250,6 +250,9 @@ The run is a systemd unit that is installed and enabled, not one from `systemd-r
 after a restart, and the `base` role often needs one. The unit does nothing unless `pending` exists.
 
 - **Dropped connection:** nothing happens to the run. The installer reconnects, or the same command attaches again.
+  During a lockdown it reconnects only over Tailscale, and says when the machine undoes the change. Once `fleet_rollback_minutes` have passed, `find_ended_lockdown` also tries the public address, unless the target is an address on the tailnet.
+  That login confirms nothing, it reads how the run and the undo stand. If the undo ran, the installer ends at once. If the run failed, it prints the rest of the log, which has the reason.
+  An open port alone is no proof, because the lockdown may not have come that far.
 - **Restart asked for by `base`:** Ansible cannot restart the machine it runs on. The role writes
   `restart-requested` and ends the play, `run.sh` restarts, and the unit runs the whole playbook again at boot.
   This is why every role must be safe to run twice.
@@ -1255,6 +1258,8 @@ still uses nothing from outside itself.
 - `tailscale serve --https` waits forever while HTTPS is off for the tailnet. The role looks at `CertDomains` first,
   uses HTTP if it is empty, and warns. After HTTPS is turned on, run the role again: it replaces HTTP with HTTPS on
   the same port. The command also has a limit of 30 seconds.
+- **Without a certificate the address does not open, and the setup still ends without an error.** Let's Encrypt has two limits that matter here, 5 for one name and 50 for the whole tailnet, and only the message tells them apart. `read_certificate_limit` in `install.sh` reads it from the
+  journal of `tailscaled`. That asks again every hour and at each request (`certRefreshInterval` in its source), so another run would add nothing. HTTP is not published in its place: see decision 821.
 - The HTTPS path is tested on a real tailnet with certificates on, and so is the switch from HTTP to HTTPS on a second run.
 
 ## Role: dokploy_remote
@@ -1803,7 +1808,7 @@ from outside. Fleet runs the same role and does the steps of the workstation its
 
 | Step | Where | Detail |
 |---|---|---|
-| Prove access | Workstation | Two separate new logins over the tailnet, with sudo. The public address is never tried |
+| Prove access | Workstation | Two separate new logins over the tailnet, with sudo. The public address is never tried as proof |
 | Check | Role, `check.yml` | Everything below. All problems are shown at once, and nothing is changed |
 | Arm | Role, `arm.yml` | `fleet-rollback arm`, then a copy of the saved state for `fleet-restore-ssh` |
 | Apply | Role, `apply.yml` | Includes `sshd` and `firewall` with `fleet_locked_down: true` |

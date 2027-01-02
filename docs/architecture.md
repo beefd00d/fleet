@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.139.0 |
+| Version | 0.140.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:08 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1904,7 +1904,7 @@ A worker that dies in between confirms nothing. `explainCutOffChange` says so in
 
 After a rule was removed `forgetRules` takes it out of the expected state, or its absence would be the next finding. What the check takes for the work of a job is in "After a job of Fleet" above.
 
-**The tab Firewall** is made by `readFirewallPage` from the saved audit: `firewall_state` for the rules, and the listening ports with their program, whether UFW lets them in, and whether they answered from outside. UFW makes one rule for each address family; `groupRules` shows both as one. A Proxmox node shows its own firewall in the same layout, without buttons.
+**The tab Firewall** is made by `readFirewallPage` from the saved audit: `firewall_state` for the rules, and the listening ports with their program, whether UFW lets them in, and whether they answered from outside. UFW makes one rule for each address family; `groupRules` shows both as one. A change shows there only after the check that follows its job. That check is a task and no job, so `JobFollower` does not see its end: the tab reads again every 3 seconds while `isChecking`, as the tab Checks does. A Proxmox node shows its own firewall in the same layout, without buttons.
 
 **To add a fix:** put the action of the check into `tagOfAction` for a role, or a function into `resolvers` (`src/server/fixes/resolveFinding.ts`). A tag must be safe to run alone, and one that can cut off the owner needs an undo in `guard` (`applyChange.ts`). If it changes what a check expects, say so in `listOwnChanges`.
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.155.0 |
+| Version | 0.156.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:08 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -273,7 +273,7 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 426 | `sudo fleet-rollback load` takes the word of the owner for a script of UFW. It looks at SSH once after the load, keeps it closed until then, and loads the rules from before again when the script opens it. That is in memory only. A script that does something else at another time or after a restart is not noticed until the next check | SSH can open later | Keep such scripts short, or do not use them. The check "Public SSH is closed" still names every rule that is loaded |
 | 427 | The age of an answer of Fleet's own machine is the difference of two times of the same clock. When that clock is set back after a check, an old answer counts as new for as long as it was set back | Commands for the firewall can be shown that go by old rules | After you set the clock, press **Check now** before you use a command from the tab Firewall |
 | 428 | A rule that lets SSH in and is only in the files of UFW, not loaded, cannot be removed in the tab Firewall of another machine, because the undo would load it | The change is refused and names the line | Take it out of its file by hand, with the line "### tuple ###" before it |
-| 429 | Let's Encrypt gives at most 5 certificates in 7 days for the same name in the tailnet, and a machine that is set up from nothing needs a new one. `install.sh` then stops and says so | Fleet runs, and its address does not answer for up to 7 days | Wait, or give the machine another name: see "has no certificate" in `docs/operations.md` |
+| 429 | Let's Encrypt limits new certificates in 7 days: at most 5 for the same name, and at most 50 for all new names in a tailnet. A machine that is set up from nothing needs a new one. `install.sh` says which limit it is and until when, and ends without an error | Fleet runs, and its address does not open for up to 7 days. There is no other way in, because nothing is published without HTTPS in its place | Wait. Another name helps only against the limit for the name: see "has no HTTPS certificate" in `docs/operations.md` |
 | 430 | No real failing disk, self-test of an NVMe disk, ECC memory, overheating or sleeping disk was there to test the tab Hardware. Their answers were written by hand from the source of smartmontools and the kernel | A disk of another maker may say something in a form that Fleet does not know, and its value is then missing | On the first physical machine, compare the tab with `smartctl -x` |
 | 431 | The central machine has the new checks only after its `fleet-audit` was updated. An update of Fleet does not do that | Its tab Hardware stays empty, and the two tasks say that the program is too old | Run `install.sh` there again |
 | 432 | Linux does not say when an md array was last checked, so Fleet does not either | An array that nobody checks has no finding | Debian and Ubuntu check arrays each month by themselves: `systemctl list-timers mdcheck_start.timer` |

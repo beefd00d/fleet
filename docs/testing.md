@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:37 CST |
+| Last modified | 2027-01-02 00:25 CST |
 
 ## The web app
 
@@ -210,7 +210,8 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/pulseBackups.test.ts` | What the app asks the machine for, and what it reads |
 | `bootstrap/roles/fleet_app/tests/test_install_version.py` | Which version of a clone `install.sh` accepts. It cuts the functions out of the script by their names |
 | `bootstrap/roles/fleet_app/tests/test_install_closed.py` | What `install.sh` says at its end about public SSH on a machine that is marked as closed |
-| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, and that it repeats a dropped login but never a refused one, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_wait.py` | How long `install.sh` waits for a machine that does not answer, that it repeats a dropped login but never a refused one, and how it notices that a lockdown was undone, with a clock of its own |
+| `bootstrap/roles/fleet_app/tests/test_install_certificate.py` | What `install.sh` says when Let's Encrypt refuses a certificate, for each limit, and that it goes on. The lines are in the form of the sources of Tailscale and Let's Encrypt |
 | `bootstrap/roles/fleet_app/tests/test_install_reconnect.py` | What `install.sh` says about options that a setup which runs already does not take |
 | `bootstrap/roles/fleet_app/tests/test_worker_network.py` | That the firewall and `compose.yaml` name the same bridge, and that only the worker is on it |
 | `tests/unit/porkbun.test.ts` | The client against recorded answers: repeating, waiting, refusals, answers in another form |

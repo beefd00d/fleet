@@ -50,6 +50,8 @@ export interface FirewallPage {
   /** The owner changes them on the machine itself. */
   hasCommands: boolean;
   checkedAt: string;
+  /** A check waits or runs, such as the one after every change. What is shown can be from before it. */
+  isChecking: boolean;
 }
 
 export const machineFirewallStates = ['on', 'off', 'changed', 'not_applicable'] as const;

@@ -31,7 +31,7 @@ const describePolicy = (policy: string | null) =>
 export function FirewallTab({ machineId }: { machineId: string }) {
   const { data: firewall } = useSuspenseQuery(firewallQuery(machineId));
   if (!firewall) return <Empty description="Fleet has not read the firewall of this machine yet" />;
-  const { type, isActive, rules, ports, problem, hasCommands, checkedAt } = firewall;
+  const { type, isActive, rules, ports, problem, hasCommands, checkedAt, isChecking } = firewall;
   return (
     <>
       {isActive === false && (
@@ -44,7 +44,9 @@ export function FirewallTab({ machineId }: { machineId: string }) {
         />
       )}
       <Descriptions size="small" column={{ xs: 1, sm: 2, lg: 3 }} className="mb-4" items={listSettings(firewall)} />
-      <p className="mb-4 text-text-secondary">Last read {checkedAt}.</p>
+      <p className="mb-4 text-text-secondary">
+        Last read {checkedAt}.{isChecking && ' Fleet is checking this machine now.'}
+      </p>
       <div className="grid gap-6 xl:grid-cols-2">
         <Rules
           machineId={machineId}
