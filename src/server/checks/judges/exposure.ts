@@ -21,6 +21,13 @@ import {
 const firstChangingPort = 32_768;
 const openScopes = ['any', 'public', 'reserved'];
 const dockerProxy = 'docker-proxy';
+const timeProgram = { executable: '/usr/lib/systemd/systemd-timesyncd', unit: 'systemd-timesyncd.service' };
+
+/** The container in which Dokploy runs its proxy. */
+export const dokployTraefik = 'dokploy-traefik';
+const officialTraefik = /^(docker\.io\/)?(library\/)?traefik([:@]|$)/;
+/** Anything can take the name of the container. Docker gives an image only its ID when its tag belongs to another one by now. */
+export const isOfficialTraefik = (image: string) => officialTraefik.test(image);
 
 type Listening = AuditValue<'exposure.listening'>[number];
 
@@ -38,6 +45,17 @@ function describeProgram({ processes }: Listening): string {
 const isDockerProxy = ({ processes }: Listening) =>
   processes.length > 0 && processes.every(({ executable }) => executable?.endsWith(`/${dockerProxy}`));
 
+const isChangingPort = ({ protocol, port }: Listening) => protocol === 'udp' && port >= firstChangingPort;
+
+/**
+ * While it waits for the answer of a time server, this program has a port that looks as if it listens there. It serves nobody. Other time
+ * programs connect to the server first, and then the port is in no list.
+ */
+const isAskingForTime = (entry: Listening) =>
+  isChangingPort(entry) &&
+  entry.processes.length > 0 &&
+  entry.processes.every(({ executable, unit }) => executable === timeProgram.executable && unit === timeProgram.unit);
+
 export const judgePrograms: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const listening = evidence.read('exposure.listening') ?? [];
@@ -52,12 +70,13 @@ export const judgePrograms: Judge = (subject) => {
   const items = listening
     .filter(({ scope }) => openScopes.includes(scope))
     .filter((entry) => !(isDockerProxy(entry) && published.has(`${entry.protocol} ${entry.port}`)))
+    .filter((entry) => !isAskingForTime(entry))
     // `ssh_listening` knows on which ports SSH may listen.
     .filter(({ protocol, port }) => protocol !== 'tcp' || !sshPorts.has(port))
     .map((entry): ObservedItem => {
       const { protocol, port, processes } = entry;
       const program = describeProgram(entry);
-      const isChanging = protocol === 'udp' && port >= firstChangingPort;
+      const isChanging = isChangingPort(entry);
       const shownPort = isChanging ? 'changing' : port;
       const users = [...new Set(processes.flatMap(({ user }) => user ?? []))].map(showText).join(', ');
       return {
@@ -90,7 +109,14 @@ export const judgeContainers: Judge = (subject) => {
       .filter(({ scope }) => openScopes.includes(scope))
       .map(({ protocol, port, container_port: inside, container, image }) =>
         // Not the image in the value, because every update of a container has another one.
-        describe(protocol, port, inside, `container ${showText(container)}`, image),
+        describe(
+          protocol,
+          port,
+          inside,
+          // What this name may have open is expected, so another program behind it has to be another finding.
+          `container ${showText(container)}${container === dokployTraefik && !isOfficialTraefik(image) ? ', which is not Traefik' : ''}`,
+          image,
+        ),
       ),
     ...services.map(({ protocol, port, container_port: inside, service }) =>
       describe(protocol, port, inside, `service ${showText(service)}`),

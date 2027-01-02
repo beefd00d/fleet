@@ -2,11 +2,10 @@ import { addressFamilies, readAuditCheck, type CheckKey } from '../../shared';
 import { readRegistration } from '../dokploy/registration';
 import type { Reader } from '../database/connection';
 import { mayAnswerOnWebPorts } from '../firewall/fleetRules';
-import { describeOutsidePort } from './judges/exposure';
+import { describeOutsidePort, dokployTraefik, isOfficialTraefik } from './judges/exposure';
 import type { Subject } from './observation';
 
-const traefikName = 'dokploy-traefik';
-const traefik = `container ${traefikName}`;
+const traefik = `container ${dokployTraefik}`;
 const daemon = '/usr/bin/dockerd';
 
 const webPorts = [80, 443];
@@ -17,8 +16,12 @@ function listPortsOfTraefik({ audit }: Subject): number[] {
   const containers = answer && 'value' in answer ? answer.value.containers : [];
   return webPorts.filter((web) =>
     containers.some(
-      ({ container, protocol, port, container_port: inside }) =>
-        container === traefikName && protocol === 'tcp' && port === web && inside === web,
+      ({ container, image, protocol, port, container_port: inside }) =>
+        container === dokployTraefik &&
+        isOfficialTraefik(image) &&
+        protocol === 'tcp' &&
+        port === web &&
+        inside === web,
     ),
   );
 }

@@ -333,6 +333,41 @@ describe('a machine that Fleet has set up', () => {
     expect(messages()).toHaveLength(1);
   });
 
+  describe('a UDP port that changes', () => {
+    const timesyncd = {
+      executable: '/usr/lib/systemd/systemd-timesyncd',
+      program: 'systemd-timesyn',
+      unit: 'systemd-timesyncd.service',
+      user: 'systemd-timesync',
+    };
+    const listenOn = (port: number, processes: object[], protocol = 'udp') =>
+      set('exposure.listening', [
+        ...valueOf<object[]>('exposure.listening'),
+        { address: '0.0.0.0', interface: null, port, processes, protocol, scope: 'any' },
+      ]);
+
+    it('is no finding while the time program of the system waits for an answer', () => {
+      listenOn(45_123, [timesyncd]);
+      check();
+      expect(open()).not.toContain('exposure_programs');
+      expect(messages()).toEqual([]);
+    });
+
+    it.each<[string, number, object[], string?]>([
+      ['a port that somebody chose', 1123, [timesyncd]],
+      ['another unit', 45_123, [{ ...timesyncd, unit: 'x.service' }]],
+      ['another program', 45_123, [{ ...timesyncd, executable: '/tmp/systemd-timesyncd' }]],
+      ['a second program', 45_123, [timesyncd, { ...timesyncd, executable: '/usr/bin/nc' }]],
+      ['no known program', 45_123, []],
+      ['TCP', 45_123, [timesyncd], 'tcp'],
+    ])('is one with %s', (_, port, processes, protocol) => {
+      listenOn(port, processes, protocol);
+      check();
+      expect(open()).toContain('exposure_programs');
+      expect(messages()).toHaveLength(1);
+    });
+  });
+
   it('tells the owner about a second user while the first one is open, and keeps when each was seen', () => {
     addUser('mallory');
     check();
@@ -1588,11 +1623,11 @@ describe('a machine that Fleet has set up', () => {
 
 describe('a machine that Fleet made a server of Dokploy', () => {
   const fingerprint = 'SHA256:dokploy';
-  const port = (protocol: string, number: number, container = 'dokploy-traefik') => ({
+  const port = (protocol: string, number: number, container = 'dokploy-traefik', image = 'traefik:v3.8.3') => ({
     address: '0.0.0.0',
     container,
     container_port: number,
-    image: 'traefik:v3.8.3',
+    image,
     port: number,
     protocol,
     scope: 'any',
@@ -1770,6 +1805,47 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     check();
     expect(open()).toEqual([]);
   });
+
+  const pinned = `traefik:v3.8.3@sha256:${'1'.repeat(64)}`;
+  const withTraefik = (image: string) =>
+    set('exposure.container_ports', {
+      containers: [80, 443].map((number) => port('tcp', number, 'dokploy-traefik', image)),
+      services: [],
+    });
+
+  it.each(['traefik', pinned, 'docker.io/library/traefik:v3.9.0'])('expects Traefik from the image %s', (image) => {
+    becomeServer();
+    register();
+    withTraefik(image);
+    answerOutside('ipv4', 80, 443);
+    finishStep('register_in_dokploy');
+    check();
+    expect(open()).toEqual([]);
+  });
+
+  it.each(['nginx:1.29-alpine', 'mallory/traefik:v3.8.3', 'registry.example.dev/traefik', `sha256:${'1'.repeat(64)}`])(
+    'tells when the container of Traefik runs the image %s, also long after the job',
+    (image) => {
+      becomeServer();
+      register();
+      finishStep('register_in_dokploy');
+      check();
+      expect(open()).toEqual([]);
+      const before = messages().length;
+      withTraefik(image);
+      check();
+      expect(read('exposure_containers').differences.map(({ actual }) => actual)).toEqual([
+        'TCP port 80: container dokploy-traefik, which is not Traefik, port 80 inside',
+        'TCP port 443: container dokploy-traefik, which is not Traefik, port 443 inside',
+      ]);
+      expect(messages()).toHaveLength(before + 1);
+      expect(messages().at(-1)?.body).toContain('Someone may have broken in');
+      // The ports as seen from outside are not expected either when they are first seen now.
+      answerOutside('ipv4', 80);
+      check();
+      expect(read('exposure_from_outside').differences).toHaveLength(1);
+    },
+  );
 
   it('expects nothing of a setup that skipped the step', () => {
     becomeServer();
