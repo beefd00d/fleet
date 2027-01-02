@@ -120,20 +120,22 @@ export const createApiToken: Step = async (context) => {
   });
   const answer = readAnswer(output);
   if (!answer) {
-    throw new StepFailure(`The node did not say whether the account was made. ${problems.split('\n').at(-1) ?? ''}`);
+    throw new StepFailure(
+      `The node did not report whether the account was created. ${problems.split('\n').at(-1) ?? ''}`,
+    );
   }
-  if ('problem' in answer) throw new StepFailure(`The account for monitoring could not be made: ${answer.problem}`);
+  if ('problem' in answer) throw new StepFailure(`The monitoring account could not be created: ${answer.problem}`);
   const { token_id: tokenId, secret, changes, privileges, nodes } = answer;
   if (secret) {
     protectSecret(secret);
     saveProxmoxToken(settings, machineId, { tokenId, secret });
   }
   changes.forEach(log);
-  if (changes.length === 0) log('The account and its token were right already');
+  if (changes.length === 0) log('The account and its token were already correct');
   const tooMuch = privileges.filter((name) => !name.endsWith('.Audit'));
   if (tooMuch.length > 0) {
     throw new StepFailure(
-      `${tokenId} may do more than look: ${tooMuch.join(', ')}. Remove its other permissions in the panel, under Datacenter > Permissions`,
+      `${tokenId} has more than read-only permissions: ${tooMuch.join(', ')}. Remove its other permissions in the panel, under Datacenter > Permissions`,
     );
   }
   log(`${tokenId} can read ${nodes.join(', ')} and change nothing. Its privileges: ${privileges.join(', ')}`);

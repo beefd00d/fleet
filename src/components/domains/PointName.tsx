@@ -123,7 +123,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
       addresses: { ipv4: choose('ipv4'), ipv6: choose('ipv6') },
     };
     setIsStarting(true);
-    const result = await change(() => startServiceCheck({ data: pointing }), 'Fleet looks at the machine now');
+    const result = await change(() => startServiceCheck({ data: pointing }), 'Fleet is checking the machine');
     setIsStarting(false);
     if (result) setReview({ pointing, jobId: result.jobId });
   };
@@ -198,7 +198,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
             }}
           />
         </Form.Item>
-        <Form.Item name="reach" label="Where can it be reached?">
+        <Form.Item name="reach" label="Where should it be reachable?">
           <Radio.Group
             onChange={() => {
               form.setFieldValue('throughId', itself);
@@ -259,7 +259,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
                 label={`${addressFamilyLabels[family]} address of ${reached.name}`}
                 extra={
                   isMove && usedSpecificAddress(family) && addresses.length > 1
-                    ? 'The name used a specific address of the old machine. Choose the one to use here'
+                    ? 'The name used a specific address of the old machine. Choose the address to use here'
                     : undefined
                 }
                 rules={[{ required: true, message: 'Choose an address' }]}
@@ -267,7 +267,7 @@ export function PointName({ domains, edited, targets, suggested }: PointNameProp
                 <Select
                   placeholder="Choose an address"
                   options={[
-                    ...(primary ? [{ value: 'primary', label: `Primary, now ${primary.address}` }] : []),
+                    ...(primary ? [{ value: 'primary', label: `Primary, currently ${primary.address}` }] : []),
                     ...addresses.map(({ id, address, label }) => ({
                       value: id,
                       label: label ? `${label}: ${address}` : `Always ${address}`,
@@ -295,13 +295,13 @@ function TailnetNote({ isServingPublicly }: { isServingPublicly: boolean }) {
       description={
         <Space orientation="vertical">
           <span>
-            Everybody can see the name and its address in public DNS, although only devices on your tailnet can use the
+            Everyone can see the name and its address in public DNS, although only devices on your tailnet can use the
             address.
           </span>
           <span>
             {isServingPublicly
-              ? 'This machine also accepts visitors on its public address. Anyone who guesses the name can ask that address for the service, and Fleet does not block that yet.'
-              : 'If the machine also accepts visitors on a public address, anyone who guesses the name can ask that address for the service.'}
+              ? 'This machine also accepts visitors on its public address. Anyone who guesses the name can request the service at that address, and Fleet does not block that yet.'
+              : 'If the machine also accepts visitors on a public address, anyone who guesses the name can request the service at that address.'}
           </span>
           <span>
             If the name works on mobile data but not at home, your router blocks public names that point to private
@@ -309,7 +309,7 @@ function TailnetNote({ isServingPublicly }: { isServingPublicly: boolean }) {
           </span>
           <span>
             A name is either for the internet or for Tailscale only, because public DNS gives everyone the same answer.
-            Use a second name for the other.
+            Use a second name for the other one.
           </span>
         </Space>
       }

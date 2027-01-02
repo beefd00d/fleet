@@ -90,7 +90,7 @@ function convertSchedules(transaction: Transaction, now: Date) {
     recordEvent(transaction, {
       machineId: row.machineId,
       type: 'schedule_changed',
-      message: `Schedules are in UTC now, and that of "${definition?.title ?? taskKey}" has no exact form there. Look at it: ${describeTiming(before)} (${getTimezone()}) → ${describeInUtc(after)}`,
+      message: `Schedules are now kept in UTC, and the schedule of "${definition?.title ?? taskKey}" could not be converted exactly. Check it: ${describeTiming(before)} (${getTimezone()}) → ${describeInUtc(after)}`,
       actor: 'fleet',
     });
   }

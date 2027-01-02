@@ -110,6 +110,7 @@ function makeTestVariables() {
     FLEET_DATA_DIRECTORY: folders.data,
     FLEET_HOST_DIRECTORY: folders.host,
     FLEET_AUDIT_DIRECTORY: folders.audit,
+    FLEET_SOCKET_DIRECTORY: directory,
     FLEET_SECRET_KEY: 'a1'.repeat(32),
     FLEET_ADMIN_USER: 'alex',
     FLEET_PORKBUN_ADDRESS: nowhere,

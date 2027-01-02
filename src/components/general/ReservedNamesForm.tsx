@@ -1,6 +1,6 @@
 import { Button, Form, Input } from 'antd';
 import { useState } from 'react';
-import { replaceReservedNames } from '../../functions/setup';
+import { replaceReservedNames } from '../../functions/general';
 import { formatReservedNames, parseReservedNames } from '../../shared';
 import { useChange } from '../common/useChange';
 
@@ -30,15 +30,15 @@ export function ReservedNamesForm({ saved }: { saved: string }) {
   return (
     <Form layout="vertical" onFinish={() => void save()}>
       <p className="mb-4">
-        Do you already have machines with names? Type them here, so that Fleet never gives them to a new machine.
-        Nothing is added to Fleet.
+        Do you already have machines with names? Enter the names here so Fleet never gives them to a new machine. This
+        does not add the machines to Fleet.
       </p>
       <Form.Item
-        label="One name on each line"
+        label="One name per line"
         htmlFor="reserved-names"
         validateStatus={problems.length > 0 ? 'error' : ''}
         help={problems[0]}
-        extra="Add the identifier after the name if there is one, such as: copper app01.nyc"
+        extra="Add the identifier after the name if there is one, for example: copper app01.nyc"
       >
         <Input.TextArea
           id="reserved-names"

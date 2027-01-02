@@ -15,7 +15,7 @@ export function useDomainReading() {
     /** For a change that made the worker read. */
     follow: setJobId,
     read: async () => {
-      const result = await change(() => readDomainsNow(), 'Fleet reads the domains now');
+      const result = await change(() => readDomainsNow(), 'Fleet is reading the domains');
       if (result) setJobId(result.jobId);
     },
   };

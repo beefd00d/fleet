@@ -100,7 +100,7 @@ test.describe('after the sign-in was taken away', () => {
       refused += 1;
       return route.fulfill({ status: 403, contentType: 'text/plain; charset=utf-8', body: 'You may not use Fleet.' });
     });
-    const notice = page.getByText('You are not signed in to Fleet any more');
+    const notice = page.getByText('You are no longer signed in to Fleet');
     await expect(notice).toBeVisible();
     await expect(page.getByText('You may not use Fleet.')).toBeVisible();
     // Those that were under way when the first was refused.
@@ -110,7 +110,7 @@ test.describe('after the sign-in was taken away', () => {
     expect(refused).toBe(before);
     await page.unrouteAll({ behavior: 'ignoreErrors' });
     await page.getByRole('button', { name: 'Reload' }).click();
-    await expect(page.getByText('Waiting for its turn').first()).toBeVisible();
+    await expect(page.getByText('Queued').first()).toBeVisible();
     await expect(notice).toBeHidden();
   });
 });

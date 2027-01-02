@@ -81,10 +81,10 @@ async function proveClosed(context: JobContext) {
     for (const port of [defaultSshPort, fleetSshPort, proxmoxPanelPort]) {
       if ((await probePort(address, port, signal)) === 'open') {
         throw new StepFailure(
-          `The firewall is on, but port ${port} of ${address} still answers. Look at Firewall in the panel of the node`,
+          `The firewall is on, but port ${port} of ${address} still responds. Check Firewall in the node's panel`,
         );
       }
-      log(`Port ${port} of ${address} does not answer from here any more`);
+      log(`Port ${port} of ${address} no longer responds from here`);
     }
   }
   const staysOpen = (host: string) => isOverTailnet(host) || (isHome && describeAddress(host).scope === 'private');

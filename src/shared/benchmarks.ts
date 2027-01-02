@@ -48,13 +48,13 @@ export const benchmarkPlaceSchema = z
     lastPort: portSchema,
   })
   .refine(({ firstPort, lastPort }) => firstPort <= lastPort, {
-    message: 'The last port is not below the first one',
+    message: 'The last port must not be lower than the first',
     path: ['lastPort'],
   });
 export type BenchmarkPlace = z.infer<typeof benchmarkPlaceSchema>;
 
 export const limitGigabytesSchema = z
-  .int('Enter whole gigabytes')
+  .int('Enter a whole number of gigabytes')
   .min(1, `Enter 1 to ${largestLimitGigabytes} GB`)
   .max(largestLimitGigabytes, `Enter 1 to ${largestLimitGigabytes} GB`);
 export const benchmarkSettingsSchema = z.strictObject({
@@ -66,7 +66,7 @@ export const benchmarkSettingsSchema = z.strictObject({
     .max(mostPlaces, `Keep at most ${mostPlaces} locations`)
     // The results are found by their server.
     .refine((places) => new Set(places.map(({ host }) => host.toLowerCase())).size === places.length, {
-      message: 'Two locations have the same server',
+      message: 'Two locations use the same server',
     }),
 });
 export type BenchmarkSettings = z.infer<typeof benchmarkSettingsSchema>;
@@ -119,11 +119,11 @@ const versionSchema = z
 
 /** Why one direction of a network test has no speed. */
 export const networkProblemLabels = {
-  unavailable: 'Unavailable: the server was busy or gave no answer',
-  limit: 'Too fast for what is left of the traffic limit',
-  other: 'Not tried: at the speed of the other direction it would not fit into the traffic limit',
-  time: 'No time was left',
-  route: 'The traffic could not be counted',
+  unavailable: 'Unavailable: the server was busy or did not respond',
+  limit: 'Connection too fast for the remaining traffic limit',
+  other: 'Not tested: at the speed of the other direction, it would exceed the traffic limit',
+  time: 'Not enough time left',
+  route: 'The traffic could not be measured',
 } as const;
 const networkProblemSchema = z
   .enum(Object.keys(networkProblemLabels) as (keyof typeof networkProblemLabels)[])

@@ -1,10 +1,22 @@
 import { existsSync, mkdirSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
-import { describe, expect, it, vi } from 'vitest';
+import { describe, expect, it, onTestFinished, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { fleetKey, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
-import { queuedLoginsDirectoryIn } from '../../src/server/settings';
+import {
+  fleetKey,
+  integrationState,
+  job,
+  jobStep,
+  schedule,
+  scheduleRun,
+  setting,
+  taskRequest,
+} from '../../src/server/database/schema';
+import { saveHeartbeat } from '../../src/server/integrations/heartbeatAccess';
+import { queuedLoginsDirectoryIn, type WorkerSettings } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
 import { signedHeaders, startFleet, startProcess } from '../startFleet';
 import { createTemporaryDirectory } from '../testDatabase';
@@ -12,7 +24,13 @@ import { createTemporaryDirectory } from '../testDatabase';
 const startWorker = (dataDirectory: string, environment: Record<string, string> = {}) =>
   startProcess(
     'dist/worker/main.js',
-    { NODE_ENV: 'production', FLEET_DATA_DIRECTORY: dataDirectory, FLEET_SECRET_KEY: 'a1'.repeat(32), ...environment },
+    {
+      NODE_ENV: 'production',
+      FLEET_DATA_DIRECTORY: dataDirectory,
+      FLEET_SOCKET_DIRECTORY: dataDirectory,
+      FLEET_SECRET_KEY: 'a1'.repeat(32),
+      ...environment,
+    },
     'The worker is ready',
   );
 
@@ -120,6 +138,44 @@ describe('the worker', () => {
       database.$client.close();
     } finally {
       expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
+  it('sends the heartbeat while the web app answers, and none after it has stopped', async () => {
+    let signals = 0;
+    const service = createServer((_request, response) => {
+      signals += 1;
+      response.end('OK');
+    });
+    await new Promise<void>((resolve) => service.listen(0, '127.0.0.1', resolve));
+    onTestFinished(() => void service.close());
+    const actor = 'owner@example.dev';
+    const dataDirectory = createTemporaryDirectory();
+    const fleet = await startFleet({ FLEET_DATA_DIRECTORY: dataDirectory });
+    const database = openDatabase(join(dataDirectory, 'fleet.sqlite'));
+    const settings = { FLEET_DATA_DIRECTORY: dataDirectory, FLEET_SECRET_KEY: 'a1'.repeat(32) } as WorkerSettings;
+    const address = `http://127.0.0.1:${(service.address() as AddressInfo).port}/example`;
+    expect(await saveHeartbeat(database, settings, address, actor)).toEqual({ ok: true });
+    const worker = await startWorker(dataDirectory);
+    const runNow = () =>
+      database.insert(taskRequest).values({ taskKey: 'heartbeat_send', requestedAt: new Date(), actor }).run();
+    const readProblem = () =>
+      database.select().from(integrationState).where(eq(integrationState.integration, 'heartbeat')).get()?.problem;
+    try {
+      runNow();
+      await vi.waitFor(() => expect(signals).toBeGreaterThan(1), { timeout: 10_000 });
+      await vi.waitFor(() => expect(readProblem()).toBeNull(), { timeout: 5_000 });
+      expect(await fleet.stop()).toBe(0);
+      const sent = signals;
+      runNow();
+      await vi.waitFor(() => expect(readProblem()).toBe('The web app did not respond, so no heartbeat was sent'), {
+        timeout: 10_000,
+      });
+      expect(signals).toBe(sent);
+    } finally {
+      await worker.stop();
+      await fleet.stop();
+      database.$client.close();
     }
   }, 40_000);
 

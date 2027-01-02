@@ -47,7 +47,7 @@ export async function listRunning(context: JobContext, wayIn: WayIn): Promise<Se
   const output = await askMachine(context, wayIn, listScript);
   const running = readList(output);
   if (!running) throw new StepFailure('Fleet could not see which services run on the machine, so it changed nothing');
-  if (output?.includes(dockerIsSilent)) context.log('Docker does not answer, so the containers are not compared');
+  if (output?.includes(dockerIsSilent)) context.log('Docker does not respond, so the containers are not compared');
   return running;
 }
 
@@ -68,11 +68,11 @@ export async function findStopped(context: JobContext, wayIn: WayIn, before: Set
 
 /** Fails when something is still away, so that nobody takes a broken machine for a good one. */
 export async function proveServicesRun(context: JobContext, wayIn: WayIn, before: Set<string>, done: string) {
-  context.log('Comparing the services and containers that run with those before');
+  context.log('Comparing the running services and containers with those from before');
   const stopped = await findStopped(context, wayIn, before);
-  if (!stopped) throw new StepFailure(`${done}. The machine does not say what runs now. Look at it`);
+  if (!stopped) throw new StepFailure(`${done}. The machine does not report what is running now. Check it`);
   if (stopped.length > 0) {
-    throw new StepFailure(`${done}. These ran before and do not run now: ${listNames(stopped)}`);
+    throw new StepFailure(`${done}. These were running before and are not running now: ${listNames(stopped)}`);
   }
-  context.log('Everything that ran before runs again');
+  context.log('Everything that was running before is running again');
 }

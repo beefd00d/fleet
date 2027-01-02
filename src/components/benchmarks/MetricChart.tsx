@@ -70,11 +70,11 @@ export function MetricChart({
           {formatValue(shown.value)} {unit}
           {shown.seconds !== null && <span className="text-text-secondary"> over {formatValue(shown.seconds)} s</span>}
           {shown.isSlow && ' · slower than usual'}
-          {!isHigherBetter && <span className="text-text-secondary"> · less is better</span>}
+          {!isHigherBetter && <span className="text-text-secondary"> · lower is better</span>}
         </div>
         <div className="text-text-secondary">
           {shown.at}
-          {shown.isTooShort && ' · not judged, because the test was too short'}
+          {shown.isTooShort && ' · not rated, because the test was too short'}
           {shown.isNewBaseline && ' · new baseline, because the test changed'}
         </div>
         {lastGap && lastGap.time > lastPoint.time && (

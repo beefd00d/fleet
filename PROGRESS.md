@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.59.0 |
+| Version | 0.60.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:08 CST |
+| Last modified | 2027-01-01 20:48 CST |
 
 ## Standing rules for everyone working on this
 
@@ -124,6 +124,22 @@ Open points:
 | 3c SFTP storage | Merged, with the fixes after a test on guests. The last fixes were reviewed by nobody but their writer |
 | 3d Benchmarks | Merged. The test on a full Fleet found that every "Done when" item holds, that the `fio` settings are those of YABS and the results agree with it, and no fault of safety. Found: warnings by chance for blocks of 512 KB, traffic spent for nothing on a very fast link, and smaller ones. Their fixes are merged. Not tested: a real Proxmox node and ZFS |
 | The rule of the checks for what cannot be seen | Merged: a finding never ends only because its evidence is gone (`DECISIONS.md` 580 to 584, 595 and 596) |
+
+## After 0.3.0, on `phase-3`
+
+For the next release. The texts for the owner are in `releases/NEXT.md`.
+
+| Change | State |
+|---|---|
+| Benchmarks in the style of the other screens | Merged, with a browser test. See commit `b4b37fbf` |
+| Settings > General | Merged, with a browser test. See the merge commit `1e717da2` |
+| The panel Getting started, which replaces Settings > Setup | Merged, with unit and browser tests. See the merge commit `1e717da2` |
+| All texts reworded, "Fleet host", and the glossary `docs/writing.md` | Merged. See the merge commit `dae8a675`. The terminal texts of `bootstrap/` are not reworded (`KNOWN_ISSUES.md` 570) |
+| The server refuses fixes that the pages do not offer | Merged, with unit tests. See commits `14990d4d` and `c65f8c66` |
+| The heartbeat is sent only while the web app responds, asked through a socket in a volume in memory | Merged, with unit, integration and browser tests. See the merge commit `44715519` and `a01dd300`. What it does not notice is in `KNOWN_ISSUES.md` 575 |
+| Fleet starts on a full disk also after a clean stop | Merged, and already in 0.3.0. Shown on virtual machines in the second round of update tests |
+
+`phase-4` has all of them except the heartbeat change and its follow-up (`44715519` and `a01dd300`). These still have to be merged there, and so does the release commit of 0.3.0 (`3412bbfc`).
 
 ## Next
 

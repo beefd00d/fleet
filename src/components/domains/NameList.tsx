@@ -26,7 +26,7 @@ export function NameList({ domains, chosen }: { domains: readonly DomainRow[]; c
         </Link>
       </div>
       {found.length === 0 ? (
-        <Empty description={names.length === 0 ? 'No name points at an address yet' : 'No name fits this search'} />
+        <Empty description={names.length === 0 ? 'No names point at an address yet' : 'No names match this search'} />
       ) : (
         <ul aria-label="Names" className="m-0 list-none p-0">
           {pickPage(found).map((entry) => (

@@ -24,5 +24,5 @@ export function ErrorPage({ error }: ErrorComponentProps) {
 }
 
 export function NotFoundPage() {
-  return <Result status="404" title="There is no such page" extra={<Link to="/">Go to the dashboard</Link>} />;
+  return <Result status="404" title="Page not found" extra={<Link to="/">Go to the dashboard</Link>} />;
 }

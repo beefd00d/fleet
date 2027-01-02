@@ -2,6 +2,7 @@ import { Alert, Button, Form, Input, Switch } from 'antd';
 import { useState } from 'react';
 import { applyAutomaticUpdates, saveAutomaticUpdates } from '../../functions/machineUpdates';
 import { shiftTimeOfDay, timeOfDaySchema, type MachineUpdates } from '../../shared';
+import { LinkedText } from '../common/LinkedText';
 import { useChange } from '../common/useChange';
 import { useStartJob } from './useStartJob';
 
@@ -18,18 +19,19 @@ export function AutomaticUpdates({ machineId, automatic }: { machineId: string; 
       <h3 className="mt-0 mb-2 text-base font-semibold">Automatic security updates</h3>
       <p className="mb-2">
         {wanted.isOn
-          ? `On, daily ${wanted.time ? `at ${shiftTimeOfDay(wanted.time, offsetMinutes)} (${timezone})` : 'at a time that the system chooses'}. `
-          : 'Off. Security updates wait until somebody installs them. '}
-        {wanted.isOn && 'Docker, containerd and Tailscale are left out, and the machine is never restarted.'}
+          ? `On, daily ${wanted.time ? `at ${shiftTimeOfDay(wanted.time, offsetMinutes)} (${timezone})` : 'at a time chosen by the system'}. `
+          : 'Off. Security updates wait until someone installs them. '}
+        {wanted.isOn && 'Docker, containerd and Tailscale are excluded, and the machine is never restarted.'}
       </p>
       {(notApplied !== null || contradicts) && (
         <Alert
           className="mb-2"
           type="warning"
           showIcon
-          title="The machine does not follow this yet"
+          title="The machine does not use this setting yet"
           description={
-            notApplied ?? `The machine says that they are ${isOnThere ? 'on' : 'off'}. Somebody changed it there`
+            notApplied ??
+            `The machine reports that they are ${isOnThere ? 'on' : 'off'}. Someone changed this on the machine`
           }
           action={
             <Button
@@ -37,7 +39,7 @@ export function AutomaticUpdates({ machineId, automatic }: { machineId: string; 
               loading={isStarting}
               onClick={() => void start(() => applyAutomaticUpdates({ data: { machineId } }))}
             >
-              Bring it to the machine
+              Apply to the machine
             </Button>
           }
         />
@@ -70,7 +72,7 @@ function AutomaticUpdatesForm({ machineId, automatic, onClose }: FormProperties)
     const result = await change(
       () =>
         saveAutomaticUpdates({ data: { machineId, isOn, time: time ? shiftTimeOfDay(time, -offsetMinutes) : null } }),
-      'Saved. Fleet brings it to the machine',
+      'Saved. Fleet applies it to the machine',
     );
     setIsSaving(false);
     if (result) onClose();
@@ -85,7 +87,9 @@ function AutomaticUpdatesForm({ machineId, automatic, onClose }: FormProperties)
         htmlFor="automatic-updates-time"
         validateStatus={isValid ? '' : 'error'}
         help={isValid ? undefined : 'Enter a time such as 03:40'}
-        extra="Leave it empty for a time that the system chooses, which differs by machine"
+        extra={
+          <LinkedText text="Leave it empty to let the system choose a time, which differs for each machine. The timezone is set in Settings > General" />
+        }
       >
         <Input
           id="automatic-updates-time"

@@ -65,7 +65,7 @@ describe('the rules for each kind and place', () => {
   });
 
   it('say what Fleet never sets up', () => {
-    expect(findSetupExclusion('network_device', null)).toMatch(/never changes anything on it/);
+    expect(findSetupExclusion('network_device', null)).toMatch(/never sets up or changes a network device/);
     expect(findSetupExclusion('sftp', 'sto')).toMatch(/only a login/);
     expect(findSetupExclusion('dedicated', 'nas')).toMatch(/only with a temporary key/);
     expect(findSetupExclusion('dedicated', 'app')).toBeNull();

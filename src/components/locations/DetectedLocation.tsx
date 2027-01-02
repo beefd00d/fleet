@@ -15,7 +15,7 @@ interface DetectedLocationProps {
 export function DetectedLocation({ suggestion, isLoading, disagreement }: DetectedLocationProps) {
   if (isLoading) return <p className="mb-4">Looking up the address...</p>;
   if (!suggestion?.detected) {
-    return <p className="mb-4">{suggestion?.note ?? 'The lookup does not work. Choose the location yourself'}.</p>;
+    return <p className="mb-4">{suggestion?.note ?? 'The lookup failed. Choose the location yourself'}.</p>;
   }
   return (
     <div className="mb-4">

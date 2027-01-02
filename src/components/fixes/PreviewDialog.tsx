@@ -28,7 +28,7 @@ export function PreviewDialog({ title, start, onClose }: PreviewDialogProps) {
             <LinkedText text={start.reason} onFollow={onClose} />.
           </p>
           {start.commands.map((command) => (
-            <Command key={command} where="On a command line" text={command} />
+            <Command key={command} where="On the command line" text={command} />
           ))}
         </>
       )}
@@ -52,7 +52,7 @@ function ChangeDialog({ title, jobId, onClose }: { title: string; jobId: string;
       width={dialogWidth}
       destroyOnHidden
     >
-      {isError && <Alert className="mb-3" type="warning" showIcon title="Fleet does not answer" />}
+      {isError && <Alert className="mb-3" type="warning" showIcon title="Fleet does not respond" />}
       <div aria-live="polite">{describe(preview, onClose)}</div>
     </Modal>
   );
@@ -62,7 +62,7 @@ function describe(preview: ShownPreview, onClose: () => void): ReactNode {
   if (preview.state === 'looking') {
     return (
       <div className="flex items-center gap-2 text-text-secondary">
-        <Spin size="small" /> Looking at what would change on the machine. Nothing is changed yet
+        <Spin size="small" /> Checking what would change on the machine. Nothing has been changed yet
       </div>
     );
   }
@@ -81,19 +81,19 @@ function describe(preview: ShownPreview, onClose: () => void): ReactNode {
     <>
       {changes.length === 0 ? (
         <p>
-          There is nothing to change here, so it can be right already, such as after an earlier change. Fleet checks the
-          machine again by itself after each change, which takes about a minute. If a finding stays after that, look at
-          the machine yourself.
+          There is nothing to change here. It may already be fixed, for example by an earlier change. Fleet checks the
+          machine again automatically after each change, which takes about a minute. If a finding remains after that,
+          check the machine yourself.
         </p>
       ) : (
         <>
-          <p>This happens on the machine:</p>
+          <p>Changes on the machine:</p>
           <TextList texts={changes} />
         </>
       )}
       {notes.length > 0 && (
         <>
-          <p className="mt-3">Good to know:</p>
+          <p className="mt-3">Note:</p>
           <TextList texts={notes} />
         </>
       )}

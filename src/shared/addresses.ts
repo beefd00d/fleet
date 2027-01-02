@@ -21,11 +21,11 @@ export function describeAddressPlace({ scope, networkInterface, evidence }: Addr
   const descriptions: Record<AddressEvidence, { text: string; reason: string }> = {
     cloud_init_anchor: {
       text: `The provider's internal address${on}`,
-      reason: 'The provider calls it an anchor address in the data that it gave the machine (cloud-init)',
+      reason: "The provider's cloud-init data calls it an anchor address",
     },
     cloud_init_private: {
       text: `The provider's private network${on}`,
-      reason: 'The provider calls it a private address in the data that it gave the machine (cloud-init)',
+      reason: "The provider's cloud-init data calls it a private address",
     },
     shared_interface: {
       text: `Internal address on the public interface${networkInterface ? ` ${networkInterface}` : ''} (usually the provider's)`,

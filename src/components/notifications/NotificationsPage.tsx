@@ -15,19 +15,19 @@ export function NotificationsPage() {
   return (
     <div className="flex max-w-settings flex-col gap-4">
       {targets.every(({ state }) => state === 'missing') && (
-        <Alert type="info" showIcon title="Fleet sends no messages until you enter at least one address" />
+        <Alert type="info" showIcon title="Fleet sends no notifications until you enter at least one address" />
       )}
       <Typography.Paragraph type="secondary" className="mb-0">
-        A new critical finding is sent at once. Everything else that is open is in one summary a day. Its time is in{' '}
-        <Link to="/settings/schedules">Schedules</Link>. Messages can name your machines and what is wrong with them, so
-        only use an address that you trust.
+        A new critical finding is sent immediately. Everything else that is open goes into one daily summary. Its time
+        is set in <Link to="/settings/schedules">Schedules</Link>. Notifications can include machine names and what is
+        wrong with them, so only use an address that you trust.
       </Typography.Paragraph>
       {targets.map((target) => (
         <TargetCard key={target.format} target={target} />
       ))}
-      <Card title="Last messages" data-testid="messages">
+      <Card title="Recent notifications" data-testid="messages">
         {messages.length === 0 ? (
-          'Fleet has not sent any yet.'
+          'No notifications sent yet.'
         ) : (
           <ul className="m-0 flex list-none flex-col gap-3 p-0">
             {messages.map((message) => (
@@ -46,7 +46,7 @@ const messageStates: Readonly<Record<MessageState, { color: string; text: string
   in_summary: { color: 'default', text: 'In a daily summary' },
   sent: { color: 'success', text: 'Sent' },
   unknown: { color: 'warning', text: 'May not have arrived' },
-  given_up: { color: 'error', text: 'Given up' },
+  given_up: { color: 'error', text: 'Gave up' },
 };
 
 function MessageItem({ message: { title, at, state, problem } }: { message: ShownMessage }) {

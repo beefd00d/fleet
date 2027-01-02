@@ -79,13 +79,13 @@ test('lists all machines by urgency, and leads to the tab of one', async ({ page
   const { address } = await startOwnFleet({ installer: true, prepare: addUpdates });
   const isCards = isPhone(project.name);
   const rows = isCards
-    ? page.getByRole('list', { name: 'Updates of machines' }).getByRole('listitem')
+    ? page.getByRole('list', { name: 'Machine updates' }).getByRole('listitem')
     : page.locator('tbody tr.ant-table-row');
 
   // From the count on the dashboard.
   await openPage(page, address);
-  const count = page.getByText(/^Security updates: wait on \d+ of 101 machines, not known for \d+$/);
-  const counted = Number(/wait on (\d+)/.exec((await count.textContent()) ?? '')?.[1]);
+  const count = page.getByText(/^Security updates: waiting on \d+ of 101 machines, unknown for \d+$/);
+  const counted = Number(/waiting on (\d+)/.exec((await count.textContent()) ?? '')?.[1]);
   await takeScreenshot(page, 'dashboard-updates');
   await count.getByRole('link', { name: 'Security updates' }).click();
   await expect(page).toHaveURL(/\/updates\?show=security$/);
@@ -93,7 +93,7 @@ test('lists all machines by urgency, and leads to the tab of one', async ({ page
   await expect(rows.first()).toContainText('Security updates wait for over 30 days');
 
   await page.getByRole('combobox', { name: 'Show' }).click();
-  await pick(page, `Not known what waits (${await countOption(page, 'Not known what waits')})`);
+  await pick(page, `Waiting updates unknown (${await countOption(page, 'Waiting updates unknown')})`);
   await expect(page).toHaveURL(/show=unknown/);
   await page.reload({ waitUntil: 'networkidle' });
   await expect(rows.first()).toContainText('Unknown');
@@ -147,18 +147,18 @@ test('installs on several chosen machines, and says which were done, failed and 
 }, { project }) => {
   const { address, dataDirectory } = await startOwnFleet({ installer: true, prepare: addUpdates });
   await openPage(page, `${address}/updates?show=security`);
-  await expect(page.getByText('Choose the machines first')).toBeVisible();
+  await expect(page.getByText('Select machines first')).toBeVisible();
   await expect(page.getByRole('button', { name: 'Install all updates' })).toBeDisabled();
   const choices = (
-    isPhone(project.name) ? page.getByRole('list', { name: 'Updates of machines' }) : page.locator('tbody')
-  ).getByRole('checkbox', { name: /^Choose / });
+    isPhone(project.name) ? page.getByRole('list', { name: 'Machine updates' }) : page.locator('tbody')
+  ).getByRole('checkbox', { name: /^Select / });
   // The other way round than they are in the list.
   for (const place of [2, 1, 0]) await choices.nth(place).check();
-  await expect(page.getByText('3 chosen')).toBeVisible();
+  await expect(page.getByText('3 selected')).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'updates-chosen');
   const names = await choices.evaluateAll((boxes) =>
-    boxes.slice(0, 3).map((box) => (box.getAttribute('aria-label') ?? '').replace('Choose ', '')),
+    boxes.slice(0, 3).map((box) => (box.getAttribute('aria-label') ?? '').replace('Select ', '')),
   );
 
   await page.getByRole('button', { name: 'Install security updates' }).click();
@@ -171,12 +171,12 @@ test('installs on several chosen machines, and says which were done, failed and 
   await takeScreenshot(page, 'updates-several-question');
   await question.getByRole('button', { name: 'Install', exact: true }).click();
   await expect(page).toHaveURL(/\/jobs\//);
-  const states = page.getByRole('list', { name: 'Machines of this job' }).getByRole('listitem');
+  const states = page.getByRole('list', { name: 'Machines in this job' }).getByRole('listitem');
   await expect(states).toHaveText(names.map((name) => new RegExp(`${name}.*Waiting`)));
 
   endRun(dataDirectory);
   await openPage(page, `${address}/updates`);
-  const last = page.getByRole('list', { name: 'Machines of this job' }).getByRole('listitem');
+  const last = page.getByRole('list', { name: 'Machines in this job' }).getByRole('listitem');
   await expect(last.nth(0)).toContainText('Done');
   await expect(last.nth(1)).toContainText('Failed');
   await expect(last.nth(1)).toContainText('Another program installed packages');
@@ -185,7 +185,7 @@ test('installs on several chosen machines, and says which were done, failed and 
   await expectReadableText(page);
   await takeScreenshot(page, 'updates-last-run');
   await page.getByRole('link', { name: /^Started / }).click();
-  await page.getByRole('button', { name: 'Go on with the rest' }).click();
+  await page.getByRole('button', { name: 'Continue with the rest' }).click();
   await expect(states).toContainText(['Done', 'Waiting', 'Waiting']);
 });
 

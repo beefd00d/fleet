@@ -30,7 +30,7 @@ const closeMilliseconds = 2000;
 /** Of one round, and of one name. More than any real answer, so that the machine cannot fill the memory of the worker. */
 const mostOutputBytes = 4_000_000;
 const mostAddresses = 50;
-const noAnswer = 'This machine gave no answer in time';
+const noAnswer = 'This machine did not respond in time';
 
 /** In memory of the worker, and away with it. */
 let connectionDirectory: string | undefined;

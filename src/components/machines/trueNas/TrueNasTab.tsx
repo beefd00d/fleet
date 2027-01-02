@@ -27,9 +27,9 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
           description={
             <>
               Fleet shows its pools, disks and apps here as soon as Pulse reads it. Set it up below with a temporary
-              key, or connect it in Pulse by hand. If Pulse has it already, look under{' '}
-              <Link to="/discovered">Discovered</Link> and choose this machine.{' '}
-              <GuideLink to={guideLinks.trueNasInPulse}>How to connect it by hand</GuideLink>
+              key, or connect it in Pulse manually. If Pulse already has it, open the{' '}
+              <Link to="/discovered">Discovered</Link> page and choose this machine.{' '}
+              <GuideLink to={guideLinks.trueNasInPulse}>How to connect it manually</GuideLink>
             </>
           }
         />
@@ -39,14 +39,14 @@ export function TrueNasTab({ machineId }: { machineId: string }) {
         <Alert
           type="info"
           showIcon
-          title={isReading ? 'Fleet asks TrueNAS now' : 'Fleet asks TrueNAS within 5 minutes'}
+          title={isReading ? 'Fleet is reading TrueNAS' : 'Fleet reads TrueNAS within 5 minutes'}
         />
       )}
       {reading && !reading.isCurrent && (
         <Alert
           type="warning"
           showIcon
-          title={`Old data, read by ${trueNasSources[reading.source]} ${reading.readAt}`}
+          title={`Outdated data, read by ${trueNasSources[reading.source]} ${reading.readAt}`}
         />
       )}
       {reading && <TrueNasDetails reading={reading} />}
@@ -64,7 +64,7 @@ function Problem({ machineId, problem }: { machineId: string; problem: NonNullab
     <Alert
       type="warning"
       showIcon
-      title={isCertificate ? 'The certificate of TrueNAS needs your look' : 'Fleet cannot read TrueNAS'}
+      title={isCertificate ? 'Review the TrueNAS certificate' : 'Fleet cannot read TrueNAS'}
       description={
         <>
           <p className="mt-0 mb-2 break-words">
@@ -75,16 +75,16 @@ function Problem({ machineId, problem }: { machineId: string; problem: NonNullab
               <p className="mt-0 mb-1">Its fingerprint (SHA-256):</p>
               <code className="mb-2 block break-all">{fingerprint}</code>
               <p className="mt-0 mb-2">
-                <GuideLink to={guideLinks.trueNasCertificate}>Where to compare it</GuideLink>
+                <GuideLink to={guideLinks.trueNasCertificate}>Where to find the fingerprint</GuideLink>
               </p>
               <Popconfirm
                 title="Is this the fingerprint that TrueNAS shows?"
-                description="Fleet sends the API key to whoever has this certificate."
+                description="Fleet only sends the API key to the system that has this certificate."
                 okText="Trust it"
                 onConfirm={() =>
                   void change(
                     () => trustCertificateOfTrueNas({ data: { machineId, fingerprint } }),
-                    'Saved. Fleet asks TrueNAS within a minute',
+                    'Saved. Fleet reads TrueNAS within a minute',
                   )
                 }
               >

@@ -104,11 +104,11 @@ async function showChanges(page: Page, dataDirectory: string, outside: Outside) 
   await expect(setup.getByText(outside.trueNas.fingerprint)).toBeVisible();
   // No key can be entered before the certificate is confirmed.
   await expect(setup.getByLabel('Temporary key')).toHaveCount(0);
-  await button(page, 'It is the same').click();
+  await button(page, 'The fingerprint matches').click();
   await setup.getByLabel('Administrator').fill(administrator);
   await setup.getByLabel('Temporary key').fill(temporaryKeyText);
   await button(page, 'Show what Fleet would change').click();
-  await expect(page.getByText('Nothing is changed yet', { exact: false })).toBeVisible();
+  await expect(page.getByText('Nothing has been changed yet', { exact: false })).toBeVisible();
   await work(dataDirectory, outside);
 }
 
@@ -137,15 +137,15 @@ test('sets up TrueNAS with a temporary key after showing every change', async ({
   await expect(changes).toContainText('In TrueNAS: deletes the temporary key');
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-setup-changes');
-  await changes.getByLabel('Go on without the Tailscale app').check();
+  await changes.getByLabel('Continue without the Tailscale app').check();
   await expect(changes.getByRole('listitem')).toHaveCount(4);
-  await changes.getByLabel('Go on without the Tailscale app').uncheck();
+  await changes.getByLabel('Continue without the Tailscale app').uncheck();
   expect(outside.system.changes).toEqual([]);
 
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('The temporary key is gone')).toBeVisible();
+  await expect(page.getByText('The temporary key is deleted')).toBeVisible();
   await expect(page.getByText('TrueNAS refused a new login with it', { exact: false })).toBeVisible();
   await expect(button(page, 'Run again')).toHaveCount(0);
   await expectToFit(page);
@@ -174,7 +174,7 @@ test('says what the owner has to do about the app and the key when a setup stops
   const tab = `${address}/machines/${machineId}?tab=truenas`;
   await openPage(page, tab);
   await showChanges(page, dataDirectory, outside);
-  await expect(page.getByText('Fleet cannot set it up now')).toBeVisible();
+  await expect(page.getByText('Fleet cannot set it up right now')).toBeVisible();
   await expect(page.getByText('Fleet has no access to Pulse', { exact: false })).toBeVisible();
   await expect(page.getByText('still exists on TrueNAS', { exact: false })).toBeVisible();
   await expect(button(page, 'Make these changes')).toHaveCount(0);
@@ -189,11 +189,11 @@ test('says what the owner has to do about the app and the key when a setup stops
   await expect(button(page, 'Make these changes')).toBeDisabled();
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-setup-blocked');
-  await page.getByLabel('Go on without the Tailscale app').check();
+  await page.getByLabel('Continue without the Tailscale app').check();
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('Look after the temporary key')).toBeVisible();
+  await expect(page.getByText('Check the temporary key')).toBeVisible();
   await expect(page.getByText('Pulse cannot reach TrueNAS', { exact: false }).first()).toBeVisible();
   await expect(page.getByText('"My API Keys"', { exact: false })).toBeVisible();
   await expectToFit(page);
@@ -225,25 +225,25 @@ test('asks which connection of Pulse is this system before a key is deleted', as
 
   await openPage(page, `${address}/machines/${machineId}?tab=truenas`);
   await showChanges(page, dataDirectory, outside);
-  await expect(page.getByText('Does Pulse have this system already?')).toBeVisible();
+  await expect(page.getByText('Does Pulse already have this system?')).toBeVisible();
   await expect(
-    page.getByText('cannot tell whether Pulse uses it for "basalt", which works now', { exact: false }),
+    page.getByText('cannot tell whether Pulse uses it for "basalt", which currently works', { exact: false }),
   ).toBeVisible();
-  await page.getByLabel('Go on without the Tailscale app').check();
+  await page.getByLabel('Continue without the Tailscale app').check();
   await expect(button(page, 'Make these changes')).toBeDisabled();
-  await expect(page.getByLabel('None of them is this system')).toHaveCount(0);
+  await expect(page.getByLabel('None of these is this system')).toHaveCount(0);
   await expectToFit(page);
   await takeScreenshot(page, 'truenas-setup-unsure');
   await page.getByLabel('basalt at nas.example.dev:443', { exact: false }).check();
   const changes = page.getByRole('region', { name: 'What Fleet would change' });
   await expect(changes.getByRole('listitem').filter({ hasText: '"basalt"' })).toContainText(
-    'is this system, as you say',
+    'you identified as this system',
   );
-  await expect(changes).toContainText('stops working. In Pulse this can be "marble"');
+  await expect(changes).toContainText('stops working. In Pulse, this may be "marble"');
   await button(page, 'Make these changes').click();
   await expect(page.locator('.ant-page-header')).toContainText('Set up TrueNAS');
   await work(dataDirectory, outside);
-  await expect(page.getByText('The temporary key is gone')).toBeVisible();
+  await expect(page.getByText('The temporary key is deleted')).toBeVisible();
   expect(outside.pulse.connections.map(({ id, host }) => [id, host])).toEqual([
     ['truenas-1', loopback],
     ['truenas-2', '[2001:db8::5]'],

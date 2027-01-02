@@ -19,11 +19,13 @@ export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; c
   return (
     <>
       <div className="mb-2">
-        <SearchBox label="Search the changes" value={search} onChange={setSearch} />
+        <SearchBox label="Search changes" value={search} onChange={setSearch} />
       </div>
       {found.length === 0 ? (
         <Empty
-          description={history.length === 0 ? 'Fleet has changed nothing here yet' : 'No change fits this search'}
+          description={
+            history.length === 0 ? 'Fleet has not changed anything here yet' : 'No changes match this search'
+          }
         />
       ) : (
         <ul aria-label="History" className="m-0 list-none p-0">
@@ -35,7 +37,7 @@ export function DnsHistory({ history, chosen }: { history: readonly DnsSave[]; c
       <Pagination {...pagination} className="mt-2" align="end" />
       {history.length > 0 && (
         <div className="mt-2 text-text-secondary">
-          When a domain has more than {shownChangesOfDomain} changes, older ones may not be shown here.
+          If a domain has more than {shownChangesOfDomain} changes, older ones may not be shown here.
         </div>
       )}
     </>
@@ -61,10 +63,10 @@ function SaveItem({ save }: { save: DnsSave }) {
             <RecordType type={type} /> {name}
             {formerName && `, before ${formerName}`}: <HistoryValue type={type} value={before} ttl={ttls?.before} /> →{' '}
             <HistoryValue type={type} value={after} ttl={ttls?.after} />
-            {result === 'failed' && <Tag className="ml-2">Not made</Tag>}
+            {result === 'failed' && <Tag className="ml-2">Not applied</Tag>}
             {result === 'pending' && (
               <Tag className="ml-2" color="warning">
-                Unknown whether it was made
+                Unknown whether this was applied
               </Tag>
             )}
           </li>
@@ -97,7 +99,7 @@ function UndoButton({ saveId, isForEmail }: { saveId: string; isForEmail: boolea
     if (result) await navigate({ to: '/jobs/$jobId', params: { jobId: result.jobId } });
   };
   return (
-    <Popconfirm title="Put back what was there before?" okText="Undo" onConfirm={() => void undo()}>
+    <Popconfirm title="Restore the previous records?" okText="Undo" onConfirm={() => void undo()}>
       <Button size="small">Undo</Button>
     </Popconfirm>
   );

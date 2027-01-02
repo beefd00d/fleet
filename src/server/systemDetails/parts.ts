@@ -129,7 +129,7 @@ const endText = (address: string | null, port: string | null) =>
 
 const publishedText = ({ protocol, address, port, containerPort, isChosenByDocker }: PublishedPort) => {
   const inside = `${containerPort}/${protocol}`;
-  if (isChosenByDocker) return `a port that Docker chooses → ${inside}`;
+  if (isChosenByDocker) return `a port chosen by Docker → ${inside}`;
   return port === null ? inside : `${address ? withPort(address, port) : port} → ${inside}`;
 };
 
@@ -160,7 +160,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
     threads: value('Threads', asNumber),
     ramMb: memory('RAM'),
     swapMb: memory('Swap'),
-    maker: value('Maker', asText),
+    maker: value('Manufacturer', asText),
     model: value('Model', asText),
     serial: value('Serial number', asText),
     biosVersion: value('BIOS version', asText),
@@ -222,7 +222,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
       id: ({ name }) => idOf(name),
       name: ({ name }) => name,
       facts: ({ hardwareAddress, isUp, megabitsPerSecond }) => ({
-        'Hardware address': hardwareAddress,
+        'MAC address': hardwareAddress,
         Up: asYesNo(isUp),
         Speed: megabitsPerSecond === null ? null : `${megabitsPerSecond} Mbit/s`,
       }),
@@ -256,7 +256,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
     outgoing: value('Outgoing traffic', asText),
     routed: value('Forwarded traffic', asText),
     rules: list<FirewallRuleItem>({
-      title: 'Rules of UFW',
+      title: 'UFW rules',
       isOrdered: true,
       id: (rule) => idOf({ ...rule, comment: undefined, log: undefined }),
       name: ({ action, direction, protocol, to, toPort }) =>
@@ -270,7 +270,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
       }),
     }),
     dockerRules: list<DockerRuleItem>({
-      title: 'Rules for Docker',
+      title: 'Docker rules',
       isOrdered: true,
       id: ({ family, rule }) => idOf(family, rule),
       name: ({ rule }) => rule,
@@ -280,16 +280,16 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
       }),
     }),
     others: list<OtherFirewallItem>({
-      title: 'Other firewalls and rules by hand',
+      title: 'Other firewalls and manual rules',
       id: ({ kind, text }) => idOf(kind, text),
       name: ({ text }) => text,
       facts: ({ kind }) => ({ Kind: kind }),
     }),
-    nodeIsOn: value('Firewall of Proxmox is on', asYesNo),
+    nodeIsOn: value('Proxmox firewall is on', asYesNo),
     nodePolicyIn: value('Proxmox, incoming traffic', asText),
     nodePolicyOut: value('Proxmox, outgoing traffic', asText),
     nodeRules: list<NodeRuleItem>({
-      title: 'Rules of the firewall of Proxmox',
+      title: 'Proxmox firewall rules',
       isOrdered: true,
       id: (rule) => idOf({ ...rule, comment: undefined, isEnabled: undefined }),
       name: ({ action, direction, destination, destinationPort, protocol }) =>
@@ -305,28 +305,28 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
   },
   open_ports: {
     listening: list<ListeningItem>({
-      title: 'Programs that listen',
+      title: 'Listening programs',
       id: (item) => idOf(item.protocol, item.address, item.interface, item.port ?? item.programs),
       name: ({ protocol, address, port }) =>
-        port === null ? `${address}, a port by chance (${protocol})` : `${withPort(address, port)} (${protocol})`,
+        port === null ? `${address}, a random port (${protocol})` : `${withPort(address, port)} (${protocol})`,
       facts: ({ programs, scope }) => ({
         Program: listText([...new Set(programs.flatMap(({ program }) => program ?? []))]),
         Owner: listText([...new Set(programs.flatMap(({ user }) => user ?? []))]),
         Service: listText([...new Set(programs.flatMap(({ unit }) => unit ?? []))]),
         Reach: scopeText(scope),
       }),
-      current: ({ now }) => ({ 'Port now': now && listText(now.ports.map(String)) }),
+      current: ({ now }) => ({ 'Current port': now && listText(now.ports.map(String)) }),
     }),
     containerPorts: list<ContainerPortItem>({
-      title: 'Ports of containers',
+      title: 'Container ports',
       id: ({ container, protocol, address, port, containerPort }) =>
         idOf(container, protocol, address, port, containerPort),
       name: publishedText,
       facts: ({ container, scope }) => ({ Container: container, Reach: scopeText(scope) }),
-      current: ({ now }) => ({ 'Port now': now && String(now.port) }),
+      current: ({ now }) => ({ 'Current port': now && String(now.port) }),
     }),
     servicePorts: list<ServicePortItem>({
-      title: 'Ports of Swarm services',
+      title: 'Swarm service ports',
       id: ({ service, protocol, port, containerPort }) => idOf(service, protocol, port, containerPort),
       name: ({ port, containerPort, protocol }) => `${port} → ${containerPort}/${protocol}`,
       facts: ({ service, mode }) => ({ Service: service, Mode: mode }),
@@ -352,7 +352,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
       facts: ({ members }) => ({ Members: listText(members) ?? 'None' }),
     }),
     sudoRules: list<SudoRuleItem>({
-      title: 'Rules of sudo',
+      title: 'sudo rules',
       id: ({ file, text }) => idOf(file, text),
       name: ({ text }) => text,
       facts: ({ file, isWithoutPassword }) => ({ File: file, 'Without a password': isWithoutPassword ? 'Yes' : null }),
@@ -380,7 +380,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
       facts: ({ version, architecture, source }) => ({
         Version: version,
         Architecture: architecture,
-        Source: source ?? 'None of its sources has it',
+        Source: source ?? 'Not in any of its repositories',
       }),
     }),
   },
@@ -423,7 +423,7 @@ export const sectionParts: Record<SystemSection, Record<string, Part>> = {
         'Restart policy': item.restartPolicy,
         'Environment variables': listText(item.environmentNames),
         'Compose project': item.composeProject,
-        Swarm: item.isSwarmService ? 'A service of Swarm' : null,
+        Swarm: item.isSwarmService ? 'Swarm service' : null,
       }),
       current: ({ now }) => ({ State: now?.state }),
       // While Docker restarts, a container has no ports, and of a service only the stopped containers of before are there.

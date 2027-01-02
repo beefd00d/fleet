@@ -14,14 +14,14 @@ import { FactText } from './FactText';
 const longList = 20;
 /** What the section itself cannot say. */
 const remarks: Partial<Record<SystemSection, string>> = {
-  open_ports: 'Seen from inside the machine. Whether a port answers from outside is not known here.',
+  open_ports: 'As seen from the machine itself. This does not show whether a port responds from outside.',
 };
 
 /** The sections of the system details. Each is loaded when it is opened. */
 export function SystemSections({ machineId }: { machineId: string }) {
   const [day, setDay] = useState('');
   const { data: overview, isError } = useQuery(systemOverviewQuery(machineId));
-  if (isError) return <Alert type="error" showIcon title="The details could not be read. Load the page again" />;
+  if (isError) return <Alert type="error" showIcon title="The details could not be read. Reload the page" />;
   if (!overview) return <Skeleton active title={false} />;
   if (overview.every(({ seenAt }) => seenAt === null)) {
     return <p className="m-0">Not read yet. Fleet reads them with the next full check of this machine.</p>;
@@ -30,7 +30,7 @@ export function SystemSections({ machineId }: { machineId: string }) {
     <>
       <div className="mb-3 flex flex-wrap items-center gap-2">
         <DayField label="As it was on" value={day} onChange={setDay} />
-        {day && <Button onClick={() => setDay('')}>Show the present</Button>}
+        {day && <Button onClick={() => setDay('')}>Show the current state</Button>}
       </div>
       <Collapse
         destroyOnHidden
@@ -66,8 +66,8 @@ function Section({ machineId, section, day }: { machineId: string; section: Syst
     return (
       <p className="m-0">
         {day
-          ? 'Fleet had not read this section yet on that day.'
-          : 'Not read yet. It needs the current fleet-audit, which comes with the next full check.'}
+          ? 'Fleet had not read this section by that day.'
+          : 'Not read yet. This needs the current version of fleet-audit, which is installed with the next full check.'}
       </p>
     );
   }
@@ -124,7 +124,7 @@ function DetailList({ list: { title, rows } }: { list: DetailGroup }) {
             <li key={id}>
               <div className="flex flex-wrap items-center gap-x-2">
                 <span className="wrap-anywhere">{name}</span>
-                {isKept && <Tag color="warning">Not in the last reading</Tag>}
+                {isKept && <Tag color="warning">Not in the latest data</Tag>}
               </div>
               <FactText facts={facts} />
             </li>

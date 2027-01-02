@@ -42,7 +42,7 @@ const describeRemoved = ({ fetchedAt, ...before }: TailscaleSnapshot & { fetched
 export const readTailscale: FleetTask = async (database, settings, signal) => {
   const saved = readTailscaleClient(settings);
   if (saved.state === 'missing') {
-    return { skipped: 'Tailscale is not set up. Enter its client in Settings > Integrations' };
+    return { skipped: 'Tailscale is not set up. Enter its OAuth client in Settings > Integrations' };
   }
   if (saved.state === 'unreadable') throw new Error(unreadableClientProblem);
 

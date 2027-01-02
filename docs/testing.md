@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.126.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 18:59 CST |
+| Last modified | 2027-01-01 20:48 CST |
 
 ## The web app
 
@@ -116,7 +116,7 @@ The four projects share the server with the three machines, so a test that chang
 | File | Covers |
 |---|---|
 | `tests/integration/containers.test.ts`, `tests/unit/containerEnvironment.test.ts` | What each process can reach, see there |
-| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly |
+| `tests/integration/worker.test.ts` | The built worker starts, makes Fleet's keys, leaves a job of an unknown type alone and stops cleanly. It sends the heartbeat while the built web app runs, and none after that has stopped |
 | `tests/unit/runJob.test.ts` | Steps in order, skip, failure, run again, cancel, interruption, hidden secrets, a full disk, and `runCommand` |
 | `tests/unit/setUpMachine.test.ts` | The jobs `read_host_key`, `test_login`, `set_up_machine`, `set_up_proxmox_node` and `update_names` from start to end, and `readProxmoxNodes`. See "The stand-ins for ssh and Ansible" |
 | `tests/unit/lockdown.test.ts` | The jobs `lock_down_machine` and `turn_off_first_login`, `lookAtLockedMachines`, and what the page says about public SSH. It has stand-ins of its own |
@@ -129,7 +129,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
-| `tests/unit/heartbeat.test.ts` | The signal: each answer of the outside service, and that its address is nowhere in errors, events or pages |
+| `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, blocked, or replaced also in the moment after it was made, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
 | `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
@@ -178,7 +178,9 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
-| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, filters that survive a reload, and saving the limits |
+| `tests/end-to-end/diagnostics.spec.ts` | That page: sorting, one row for each machine, the single runs, and filters that survive a reload |
+| `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
+| `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
 | `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
@@ -208,7 +210,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/silentDns.test.ts` | Another job starts at once beside 12 that wait for a DNS server without an answer. With real time and a silent server of the test |
 | `tests/unit/askDns.test.ts` | Asking a DNS server, which the test runs on this computer. No test asks a real one |
 | `tests/end-to-end/domains.spec.ts` | The page Domains. `runJob` does the next job with the real steps of the worker and the fake Porkbun, except the check of a service, the wait for public DNS and the test of the site, which it plays. The only test that measures the contrast of records, findings and History, in light and dark: a new text beside a record belongs there |
-| `tests/end-to-end/integrations.spec.ts` | The keys in the first-run setup and in Settings |
+| `tests/end-to-end/integrations.spec.ts` | The keys in Settings > Integrations |
 | `tests/unit/saveFinding.test.ts` | What a job learned about a login is saved after a wait, and also when the job is stopped |
 | `tests/unit/pagesFromCopy.test.ts` | On a full disk the pages of jobs, integrations, disks and ways into a machine read the same from the copy |
 | `tests/unit/fullDisk.test.ts` | What the app does with the errors of a full disk: reading from a copy, restoring in place, the worker that waits. The errors are made up, the disk is not full. A start of `web` and the worker after a clean stop, without room for a new file, is in `tests/integration/worker.test.ts` |
@@ -352,7 +354,7 @@ A test must only ever connect to machines it created itself, and must check that
 
 ### The keys of Tailscale and Porkbun in a test
 
-Enter them as the owner does, in **Settings > Integrations** or **Settings > Setup** of the test Fleet, by hand or with a Playwright script on `https://<name>.<tailnet>.ts.net:8443`. The browser must be on a computer in the tailnet that is signed in as the owner, because a tagged machine gets 401.
+Enter them as the owner does, in **Settings > Integrations** of the test Fleet, by hand or with a Playwright script on `https://<name>.<tailnet>.ts.net:8443`. The browser must be on a computer in the tailnet that is signed in as the owner, because a tagged machine gets 401.
 
 - **Tailscale:** an OAuth client with **Auth Keys: Write** for the tag `tag:server` and **Devices, Core: Read**. Instead of the page, `fleet_tailscale_client_id` and `fleet_tailscale_client_secret` in `/etc/fleet/bootstrap.yml` work too, before a run of the installer.
 - **Porkbun:** a key with the DNS permission, for a domain that is only for tests. There is no setting for it in the installer. A limit to an address at Porkbun has to allow the test machine; the page shows its address.

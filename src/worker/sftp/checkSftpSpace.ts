@@ -28,7 +28,7 @@ const spaceLook = {
     }
     // It said so before, and the size that the owner entered is for a server that never does.
     if (client.offersSpace && capacitySource === 'detected') {
-      return (): StorageFinding => ({ problem: 'The server did not say how full the storage is this time' });
+      return (): StorageFinding => ({ problem: 'The server did not report how full the storage is this time' });
     }
     const hasEnteredSize = capacityGb !== null && capacitySource === 'entered';
     const added = hasEnteredSize

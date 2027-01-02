@@ -100,7 +100,7 @@ describe('the check before a name points at a machine', () => {
     expect(result.answers).toEqual({ ipv4: true, ipv6: null });
     expect(linesOf(result, 'passed')).toHaveLength(3);
     expect(linesOf(result, 'unchecked').join()).toMatch(
-      /silver is healthy is not known\. Not monitored yet.*Dokploy.*certificate/,
+      /unknown whether silver is healthy\. Not monitored yet.*Dokploy.*certificate/,
     );
     expect(linesOf(result, 'warning')).toEqual([]);
   });
@@ -129,21 +129,21 @@ describe('the check before a name points at a machine', () => {
         'switched off',
         { isOnline: false, values: { alwaysOn: false } },
         'warning',
-        'silver is offline. Switched off or not reachable. It is not always on',
+        'silver is offline. Switched off or unreachable. It is not always on',
       ],
       [
         'known from old data only',
         { isOnline: true, readAt: yesterday },
         'unchecked',
-        'Whether silver is healthy is not known. Only old data from Tailscale',
+        'It is unknown whether silver is healthy. Only outdated data from Tailscale',
       ],
       [
         'with a finding and old data only',
         { isOnline: true, readAt: yesterday, finding: 'critical' },
         'warning',
-        'silver is at risk. Critical finding: Firewall. Only old data from Tailscale',
+        'silver is at risk. Critical finding: Firewall. Only outdated data from Tailscale',
       ],
-      ['not monitored', {}, 'unchecked', 'Whether silver is healthy is not known. Not monitored yet'],
+      ['not monitored', {}, 'unchecked', 'It is unknown whether silver is healthy. Not monitored yet'],
       ['not set up', { values: { lifecycle: 'draft' } }, 'warning', 'silver is not set up yet'],
     ])('is said with the worst reason: %s', async (_, facts, state, text) => {
       const { isOnline, readAt = new Date(), finding, values } = facts;
@@ -165,12 +165,12 @@ describe('the check before a name points at a machine', () => {
     const { id } = addMachine({ name: 'granite', lifecycle: 'draft' });
     const { lines } = await check({ runsOnMachineId: id }, { '203.0.113.30': 'open' }, { '203.0.113.30': working });
     expect(lines.slice(0, 2).map(({ text }) => text)).toEqual([
-      'Whether silver is healthy is not known. Not monitored yet',
+      'It is unknown whether silver is healthy. Not monitored yet',
       'granite is not set up yet',
     ]);
   });
 
-  it('does not check an address of the machine that Fleet runs on, because it asks from behind the firewall', async () => {
+  it('does not check an address of the Fleet host, because it asks from behind the firewall', async () => {
     const { id } = addMachine({ name: 'atlas', isCentral: true, lifecycle: 'active' });
     database.transaction((transaction) =>
       addAddressTo(transaction, { machineId: id, address: '203.0.113.10', label: null, hosting: 'provider' }),
@@ -179,9 +179,7 @@ describe('the check before a name points at a machine', () => {
     const result = await check({ machineId: id, targets }, { '203.0.113.10': 'open' }, { '203.0.113.10': working });
     expect(result.answers).toEqual({ ipv4: null, ipv6: null });
     expect(linesOf(result, 'passed')).toEqual([]);
-    expect(linesOf(result, 'unchecked').join()).toContain(
-      '203.0.113.10: not checked, because Fleet runs on this machine',
-    );
+    expect(linesOf(result, 'unchecked').join()).toContain('203.0.113.10: not checked, because this is the Fleet host');
   });
 
   it('does not check IPv6 when Fleet has none', async () => {

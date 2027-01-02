@@ -100,7 +100,7 @@ export const pointName = (database: Database, input: Pointing, actor: string): J
     const { name, changes, changesNothing } = planned.plan;
     // A job that would still move it is a reason to say again where it stays.
     if (changesNothing && !isDecisionWaiting(transaction, { changes, coversNames: true })) {
-      return { ok: false, problem: `${name} points there already, so nothing changes` };
+      return { ok: false, problem: `${name} already points there, so nothing changes` };
     }
     const target = transaction.select().from(machine).where(eq(machine.id, input.machineId)).get();
     return queueSave(transaction, {
@@ -232,8 +232,8 @@ export const updateAddresses = (database: Database, { records }: AddressUpdates,
       return [{ domainId: row.domainId, recordId, seen, saved: seen, after: { ...seen, content: newAddress } }];
     });
     if (changes.length < records.length) {
-      return { ok: false, problem: 'The addresses or records have changed since you looked. Load the page again' };
+      return { ok: false, problem: 'The addresses or records have changed since you loaded the page. Reload the page' };
     }
-    const reason = 'Follow the new addresses of machines';
+    const reason = 'Update records to the new addresses of machines';
     return queueSave(transaction, { reason, actor, changes, followsAddresses: true });
   });

@@ -38,7 +38,8 @@ export function AddressList({ machine }: { machine: MachinePage }) {
       )}
       {machine.namesBehindOthers.length > 0 && (
         <p className="wrap-anywhere">
-          Services here that visitors reach through another machine: {machine.namesBehindOthers.join(', ')}
+          Names of services on this machine that visitors reach through another machine:{' '}
+          {machine.namesBehindOthers.join(', ')}
         </p>
       )}
       {machine.lifecycle !== 'awaiting_ip' && (
@@ -90,8 +91,8 @@ function AddressItem({ address }: { address: AddressRow }) {
             title={`Make ${address.address} the primary ${kind} address?`}
             description={
               address.scope === 'lan' && address.family === 'ipv4'
-                ? 'The one that is primary now stays on the list. Fleet takes the home network of the machine from its primary address. SSH stays open from there when you close public SSH.'
-                : 'The one that is primary now stays on the list.'
+                ? 'The current primary address stays on the list. Fleet derives the home network of the machine from its primary address. SSH stays open from that network when you close public SSH.'
+                : 'The current primary address stays on the list.'
             }
             okText="Make primary"
             onConfirm={() => void change(() => chooseMainAddress({ data: { addressId: address.id } }), 'Saved')}
@@ -102,7 +103,7 @@ function AddressItem({ address }: { address: AddressRow }) {
         {address.source === 'entered' && (
           <Popconfirm
             title={`Remove ${address.address}?`}
-            description="Only from Fleet. Nothing changes on the machine."
+            description="This removes it only from Fleet. Nothing changes on the machine."
             okText="Remove"
             onConfirm={() => void change(() => removeMachineAddress({ data: { addressId: address.id } }), 'Removed')}
           >
@@ -125,7 +126,7 @@ function AddressNotes({ address }: { address: AddressRow }) {
       ) : (
         <>
           {place.text && <div>{place.text}</div>}
-          {place.reason && <div>Why: {place.reason}</div>}
+          {place.reason && <div>Reason: {place.reason}</div>}
         </>
       )}
       {range && <div>In the range {range}</div>}
@@ -141,8 +142,8 @@ function AddressNotes({ address }: { address: AddressRow }) {
           )}
         </div>
       )}
-      {names.length > 0 && <div className="wrap-anywhere">Names in DNS: {names.join(', ')}</div>}
-      {source === 'entered' && <div>Entered by you</div>}
+      {names.length > 0 && <div className="wrap-anywhere">DNS names: {names.join(', ')}</div>}
+      {source === 'entered' && <div>Added by you</div>}
       {status === 'missing' && lastSeenAt && <div>Last seen on the machine {lastSeenAt}</div>}
     </>
   );

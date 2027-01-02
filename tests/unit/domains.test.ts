@@ -166,7 +166,7 @@ describe('reading the domains', () => {
     await manage('example.com');
     porkbun.domains.pop();
     await read();
-    expect(page()).toMatchObject({ problem: expect.stringContaining('cannot see this domain') as string });
+    expect(page()).toMatchObject({ problem: expect.stringContaining('can no longer see this domain') as string });
     expect(page().names).toHaveLength(1);
     await porkbun.stop();
     expect(await read()).toEqual({ status: 'failed', problem: 'Porkbun cannot be reached' });
@@ -307,7 +307,7 @@ describe('a record that was changed outside Fleet', () => {
     expect(porkbun.records[0]?.content).toBe('192.0.2.20');
     expect(shown().outside).toBeNull();
     // Running it again changes nothing.
-    expect(await runSave()).toEqual(['A photos.example.com was right already']);
+    expect(await runSave()).toEqual(['A photos.example.com was already correct']);
     expect(changes()).toBe(1);
   });
 
@@ -349,12 +349,12 @@ describe('a record that was changed outside Fleet', () => {
     await read();
     settle('restore', '192.0.2.10');
     settle('keep', '192.0.2.10');
-    await expect(runSave()).rejects.toThrow('You decided something else');
+    await expect(runSave()).rejects.toThrow('You made a different choice');
     porkbun.records.length = 0;
     await read();
     settle('restore', null);
     settle('keep', null);
-    await expect(runSave()).rejects.toThrow('You decided something else');
+    await expect(runSave()).rejects.toThrow('You made a different choice');
     expect(changes()).toBe(0);
   });
 
@@ -394,7 +394,7 @@ describe('a record that was changed outside Fleet', () => {
         setDomainManaged(database, { domainId: findDomain('example.com').id, managed: false }, actor);
       }
     };
-    await expect(runSave()).rejects.toThrow('not managed by Fleet');
+    await expect(runSave()).rejects.toThrow('no longer managed by Fleet');
     expect(changes()).toBe(0);
   });
 
@@ -425,7 +425,7 @@ describe('a record that was changed outside Fleet', () => {
     await read();
     settle('restore', '203.0.113.9');
     setDomainManaged(database, { domainId: findDomain('example.com').id, managed: false }, actor);
-    await expect(runSave()).rejects.toThrow('not managed by Fleet');
+    await expect(runSave()).rejects.toThrow('no longer managed by Fleet');
     expect(changes()).toBe(0);
   });
 });
@@ -463,7 +463,7 @@ it('stops making the names of a machine when Managed is turned off in between', 
   };
   expect(await publishMachineNames(database, settings, { machineId: atlasId, actor })).toMatchObject({
     status: 'failed',
-    problem: expect.stringContaining('not managed by Fleet any more') as string,
+    problem: expect.stringContaining('no longer managed by Fleet') as string,
   });
   expect(porkbun.records).toHaveLength(1);
 });

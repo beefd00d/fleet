@@ -39,7 +39,7 @@ export function FingerprintStep({ jobId, answers, onDone, ...failure }: Fingerpr
         job={job}
         hasNoAnswer={hasNoAnswer}
         onBack={failure.onBack}
-        text={`Looking for ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' || address.scope === 'lan' ? 2 : 10} minutes.`}
+        text={`Connecting to ${address.address} on port ${connection.port}. A new machine may still be starting, so this can take up to ${login.method === 'tailscale_ssh' || address.scope === 'lan' ? 2 : 10} minutes.`}
       />
     );
   }
@@ -90,21 +90,21 @@ function Comparison({ host, fingerprint, previous, hasWorked, isBusy, onBack, on
           showIcon
           title={
             previous.elsewhere
-              ? 'This address answers with another fingerprint than this machine'
-              : 'The fingerprint is not the one from before'
+              ? 'The fingerprint at this address is not the known one of this machine'
+              : 'The fingerprint has changed'
           }
           description={
             <>
               {previous.elsewhere
-                ? `Fleet knows this machine from ${previous.elsewhere === 'forgotten' ? 'an earlier login' : `${previous.elsewhere.host}, port ${previous.elsewhere.port}`}, and all its addresses should show the same fingerprint. Another one is normal after the machine was reinstalled. If it was not, this address may belong to another machine.`
-                : 'That is normal after the machine was reinstalled. If it was not, another machine may be answering.'}{' '}
-              Do not continue before you know why. {previous.elsewhere ? 'The known one is' : 'It was'}{' '}
+                ? `Fleet knows this machine from ${previous.elsewhere === 'forgotten' ? 'an earlier login' : `${previous.elsewhere.host}, port ${previous.elsewhere.port}`}, and all its addresses should show the same fingerprint. A different one is normal if the machine was reinstalled. If it was not, this address may belong to another machine.`
+                : 'This is normal if the machine was reinstalled. If it was not, another machine may be answering.'}{' '}
+              Do not continue until you know why. {previous.elsewhere ? 'The known fingerprint is' : 'The previous fingerprint was'}{' '}
               <span className="font-mono break-all">{previous.fingerprint}</span>
             </>
           }
         />
       )}
-      <p className="mb-2">{host} answers with this fingerprint:</p>
+      <p className="mb-2">{host} shows this fingerprint:</p>
       <Typography.Paragraph copyable className="font-mono break-all" data-testid="fingerprint">
         {fingerprint}
       </Typography.Paragraph>
@@ -112,16 +112,15 @@ function Comparison({ host, fingerprint, previous, hasWorked, isBusy, onBack, on
         <p className="mb-2">
           {hasWorked
             ? 'Fleet has logged in to this machine with this fingerprint before.'
-            : 'This is a first contact: no login has worked with this fingerprint yet, so Fleet cannot tell whether this is your machine.'}
+            : 'This is the first contact: no login has succeeded with this fingerprint yet, so Fleet cannot tell whether this is your machine.'}
         </p>
       )}
       <p className="mb-2">
-        The fingerprint shows that Fleet talks to your machine and not to another one. Comparing it matters most with a password,
-        because a password sent to the wrong machine is no longer secret. One line of this command must show the same:
+        The fingerprint shows that Fleet is talking to your machine and not to another one. Comparing it matters most with a password, because a password sent to the wrong machine is no longer secret. One line of this command&apos;s output must show the same fingerprint:
       </p>
       <Command where="On the machine itself, or in the provider's console" text={readFingerprintCommand} />
       <p className="mb-4 text-text-secondary">
-        Next, Fleet logs in once to test the login and look at the machine. That changes nothing on it.
+        Next, Fleet logs in once to test the login and inspect the machine. This changes nothing on it.
       </p>
       <Space wrap>
         <Button disabled={isBusy} onClick={onBack}>

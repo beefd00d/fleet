@@ -29,7 +29,7 @@ export const saveBenchmarkSettings = (database: Database, settings: BenchmarkSet
       const after = describe(settings);
       writeSavedSetting(transaction, settingsKey, settings);
       if (before !== after) {
-        const message = `Network test of the benchmarks: from ${before} to ${after}`;
+        const message = `Benchmark network test: from ${before} to ${after}`;
         recordEvent(transaction, { machineId: null, type: 'benchmark_changed', message, actor });
       }
       return { ok: true };
@@ -43,8 +43,8 @@ export const readBenchmarkChoice = (database: Reader, machineId: string): Benchm
   readChoices(database)[machineId] ?? {};
 
 const choiceNames: Readonly<Record<keyof BenchmarkChoice, string>> = {
-  network: 'Network test of the benchmarks',
-  schedule: 'Benchmarks on the schedule',
+  network: 'Benchmark network test',
+  schedule: 'Scheduled benchmarks',
 };
 
 export const saveBenchmarkChoice = (

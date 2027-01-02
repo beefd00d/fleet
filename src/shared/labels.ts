@@ -44,9 +44,9 @@ export const healthStatusLabels: Record<HealthStatus, string> = {
 
 export const trafficCountingLabels: Record<TrafficCountingMethod, string> = {
   unknown: 'Unknown',
-  in_and_out: 'In and out together',
-  out_only: 'Only out',
-  larger_of_in_or_out: 'The larger of in or out',
+  in_and_out: 'Inbound and outbound together',
+  out_only: 'Outbound only',
+  larger_of_in_or_out: 'The larger of inbound and outbound',
 };
 
 export const addressFamilyLabels: Record<AddressFamily, string> = { ipv4: 'IPv4', ipv6: 'IPv6' };
@@ -61,8 +61,8 @@ export const addressScopeLabels: Record<AddressScope, string> = {
 export const virtualizationLabels: Record<VirtualizationKind, string> = {
   kvm: 'Virtual machine (KVM)',
   lxc: 'Container (LXC)',
-  bare_metal: 'None, a physical machine',
-  other: 'Virtual machine or container of another kind',
+  bare_metal: 'None (physical machine)',
+  other: 'Other virtual machine or container',
 };
 
 export const diskTypeLabels: Record<Disk['type'], string> = {

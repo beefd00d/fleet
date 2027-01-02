@@ -2,10 +2,12 @@ import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { expect, it } from 'vitest';
+import { webSocketFileIn } from '../../src/server/settings';
+import { askWebApp } from '../../src/worker/uptime/askWebApp';
 import { findFreePort, startProcess } from '../startFleet';
 
 // `pnpm dev` loads packages in another way than the build does, so it can break by itself.
-it('pnpm dev shows the sample machines without any setting', async () => {
+it('pnpm dev shows the sample machines without any setting, and answers the worker', async () => {
   const dataDirectory = mkdtempSync(join(tmpdir(), 'fleet-dev-'));
   const port = await findFreePort();
   const development = await startProcess(
@@ -18,6 +20,7 @@ it('pnpm dev shows the sample machines without any setting', async () => {
     expect(response.status).toBe(200);
     // The row itself, because the name alone is also in the data for the browser when the server failed to render.
     expect(await response.text()).toMatch(/<tr[^>]*ant-table-row.*atlas/s);
+    expect(await askWebApp(webSocketFileIn(dataDirectory), new AbortController().signal)).toBeNull();
   } finally {
     await development.stop();
     rmSync(dataDirectory, { recursive: true, force: true });

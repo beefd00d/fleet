@@ -60,8 +60,8 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
     <>
       <p className="mb-4">
         {isHome
-          ? 'Fleet runs outside your home and cannot reach this machine by itself. Run one command on it, and Fleet does the rest over Tailscale.'
-          : "Open the console of the provider, often called VNC, noVNC or KVM, and log in with the provider's user and password. Run one command there, and Fleet continues over Tailscale."}
+          ? 'Fleet runs outside your home and cannot reach this machine directly. Run one command on it, and Fleet does the rest over Tailscale.'
+          : "Open the provider's console, often called VNC, noVNC or KVM, and log in with the provider's user and password. Run one command there, and Fleet continues over Tailscale."}
       </p>
       {!isHome && consoleUrl && (
         <p className="mb-4">
@@ -71,14 +71,13 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
         </p>
       )}
       <div className="mb-4">
-        <GuideLink to={guideLinks.withoutSsh}>Guide for a machine without SSH</GuideLink>
+        <GuideLink to={guideLinks.withoutSsh}>Guide to machines without SSH</GuideLink>
       </div>
       <section aria-label="Join your tailnet" className="mb-6">
         <h3 className="mt-0 mb-2 text-base font-semibold">1. Join your tailnet</h3>
         {isProxmoxNode && (
           <p className="mb-4">
-            On a node without a subscription this prints errors with enterprise.proxmox.com and 401. They are normal, and
-            it goes on.
+            On a node without a subscription, this prints 401 errors from enterprise.proxmox.com. They are normal, and the command continues.
           </p>
         )}
         {joinKey && (
@@ -98,18 +97,17 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
           loading={isCreating}
           onClick={() => void create()}
         >
-          {joinKey ? 'Make another command' : 'Make the command'}
+          {joinKey ? 'Create another command' : 'Create the command'}
         </Button>
         <details>
-          <summary className="cursor-pointer">The console cannot paste, or the command fails</summary>
+          <summary className="cursor-pointer">The console does not support pasting, or the command fails</summary>
           <div className="pt-3">
-            <p className="mb-2">Type these two instead, without sudo when you are root. The second one prints a link. Open it on your own
-              computer. When curl is missing, install it first with apt-get install curl.</p>
+            <p className="mb-2">Type these two commands instead, without sudo if you are root. The second one prints a link. Open it on your own computer. If curl is missing, install it first with apt-get install curl.</p>
             {joinCommandsToType(joining).map((text) => (
               <Command key={text} where={where} text={text} />
             ))}
             <p className="mb-2">
-              When the machine cannot reach the internet, its network is broken. Send your provider what these print.
+              If the machine cannot reach the internet, its network is not working. Send the output of these commands to your provider.
             </p>
             <Command where={where} text={'ip addr\nping -c 3 1.1.1.1'} />
           </div>
@@ -123,7 +121,7 @@ export function JoinTailnet({ machine, canUseTailscale, addresses, onDone, onBac
         <details open={addresses.length > 0}>
           <summary className="cursor-pointer">Use an address instead</summary>
           <div className="pt-3">
-            <p className="mb-2">This shows the Tailscale address. A reinstalled machine gets a new one.</p>
+            <p className="mb-2">This command shows the Tailscale address. A reinstalled machine gets a new one.</p>
             <Command where={where} text="tailscale ip -4" />
             {addresses.length > 0 && (
               <Radio.Group

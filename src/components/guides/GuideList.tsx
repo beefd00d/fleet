@@ -33,7 +33,7 @@ export function GuideList() {
         <Button onClick={download}>Download all guides</Button>
       </div>
       {found.length === 0 ? (
-        <Empty description="No guide has all of these words" />
+        <Empty description="No guides contain all of these words" />
       ) : (
         <ul className="m-0 flex list-none flex-col gap-3 p-0" aria-label="Guides">
           {found.map((guide) => (

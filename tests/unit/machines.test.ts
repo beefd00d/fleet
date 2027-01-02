@@ -239,7 +239,7 @@ describe('a machine with a name on the list of reserved names', () => {
     for (const usesReservedName of [true, false]) {
       expect(addMachine(database, reserved({ address: null, usesReservedName }), origin)).toEqual({
         ok: false,
-        problem: expect.stringContaining('so a machine has it already') as string,
+        problem: expect.stringContaining('so another machine already has it') as string,
       });
     }
     expect(list()).toEqual(['marble']);
@@ -436,7 +436,7 @@ describe('a Proxmox node or TrueNAS system', () => {
     const id = add();
     const refusal = {
       ok: false,
-      problem: 'Proxmox and TrueNAS are the whole system of a machine, so they can only be its main role',
+      problem: "Proxmox and TrueNAS are a machine's whole operating system, so they can only be its main role",
     };
     expect(save(id, { additionalRoleCodes: ['prx', 'pve'] })).toEqual(refusal);
     expect(save(id, { additionalRoleCodes: ['nas'] })).toEqual(refusal);

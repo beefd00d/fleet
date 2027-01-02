@@ -2,7 +2,7 @@ import { Badge, type BadgeProps } from 'antd';
 import type { JobState, JobStepState } from '../../shared';
 
 const badges: Record<JobState | JobStepState, { status: BadgeProps['status']; text: string }> = {
-  queued: { status: 'default', text: 'Waiting for its turn' },
+  queued: { status: 'default', text: 'Queued' },
   pending: { status: 'default', text: 'Not started' },
   running: { status: 'processing', text: 'Running' },
   succeeded: { status: 'success', text: 'Done' },

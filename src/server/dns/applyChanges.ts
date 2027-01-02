@@ -54,7 +54,7 @@ export async function applyChanges(
   const { saveId, reason, actor, coversNames = false, followsAddresses = false } = save;
   const keys = readPorkbunKeys(settings);
   if (keys.state !== 'set') {
-    throw new RecordsChanged('The keys of Porkbun are missing. Enter them in Settings > Integrations');
+    throw new RecordsChanged('The Porkbun API keys are missing. Enter them in Settings > Integrations');
   }
   const provider = connectToPorkbun({ address: settings.FLEET_PORKBUN_ADDRESS, keys: keys.keys, signal });
   let { changes } = save;
@@ -62,7 +62,7 @@ export async function applyChanges(
 
   const requireWholeNames = (reader: Reader) => {
     if (coversNames && listSiblingsOf(reader, changes).length > 0) {
-      throw new RecordsChanged('Another record of this name was added after this job was queued');
+      throw new RecordsChanged('Another record for this name was added after this job was queued');
     }
   };
 
@@ -124,7 +124,7 @@ export async function applyChanges(
     return `${[...reasonsLeftOut].join('. ')}. ${describeProgress(database, save)}`;
   } catch (error) {
     if (error instanceof DnsProviderError) {
-      logProviderFailure('Records in DNS could not be changed', error);
+      logProviderFailure('The DNS records could not be changed', error);
       if (!hasMadeOrSent(database, saveId)) throw error;
       throw new DnsProviderError(`${error.message}. ${describeProgress(database, save)}`, error);
     }
@@ -135,10 +135,10 @@ export async function applyChanges(
   }
 }
 
-const replacedNote = 'You changed the same again after this, so this job changes nothing more there';
+const replacedNote = 'You changed this again later, so this job changes nothing more there';
 
 const oldAddressNote =
-  'An address that this job was about is not the one that the record should have any more, so this job changes nothing more there';
+  'The address that this job was going to set is no longer the right one for the record, so this job changes nothing more there';
 
 /** One change is not made any more, and the others are. The message is for the owner. */
 class LeftOut extends Error {}
@@ -177,7 +177,9 @@ function describeProgress(database: Reader, { saveId, changes }: RecordsSave): s
   return [
     ...(changed.length > 0 ? [`Already done by this job: ${changed.join(', ')}`] : []),
     ...(left.length > 0 ? [`Not changed: ${left.map(describe).join(', ')}`] : []),
-    ...(unknown.length > 0 ? [`Not known yet, because no answer came: ${unknown.map(describe).join(', ')}`] : []),
+    ...(unknown.length > 0
+      ? [`Result unknown, because Porkbun did not respond: ${unknown.map(describe).join(', ')}`]
+      : []),
   ].join('. ');
 }
 
@@ -190,7 +192,7 @@ const sortChanges = (changes: PlannedChange[]) => {
 function requireManaged(database: Reader, domainId: string) {
   const row = database.select().from(domain).where(eq(domain.id, domainId)).get();
   if (!row?.managed) {
-    throw new RecordsChanged(`${row?.name ?? 'This domain'} is not managed by Fleet any more`);
+    throw new RecordsChanged(`${row?.name ?? 'This domain'} is no longer managed by Fleet`);
   }
   return row;
 }
@@ -243,7 +245,7 @@ function decide(
     const problem =
       change.isForeign && row?.owner === 'external'
         ? `${about} was changed outside Fleet after this job was queued`
-        : `You decided something else about ${about} after this job was queued`;
+        : `You made a different choice about ${about} after this job was queued`;
     return { state: 'problem', problem };
   }
   // Deleting is all that the owner can do with a record that Fleet does not manage.
@@ -267,7 +269,7 @@ function decide(
     if (conflict) return { state: 'problem', problem: conflict };
     const rival = row ? undefined : findRival(database, after, presentOthers);
     if (rival) {
-      return { state: 'problem', problem: `${wholeName(domainName, after)} points at ${rival.content} already` };
+      return { state: 'problem', problem: `${wholeName(domainName, after)} already points at ${rival.content}` };
     }
   }
   if (seen === null) {
@@ -309,7 +311,7 @@ async function applyChange(
   if (decision.state === 'done') {
     if (row) followProvider(zone, { row, after, why });
     const shown = after ?? seen;
-    if (shown) say(`${describeRecord(domainName, shown)} was right already`);
+    if (shown) say(`${describeRecord(domainName, shown)} was already correct`);
     return;
   }
   if (after === null) {
@@ -349,6 +351,6 @@ async function takeOverSpelling({ database, provider, domainName, say }: Zone, c
   const row = findRow(database, change);
   const found = findPresent(await provider.list(domainName), row);
   if (!row || !found || found.content === row.content) return;
-  if (!isUnchanged(found, row)) say(`Porkbun keeps ${describeRecord(domainName, row)} as ${found.content}`);
+  if (!isUnchanged(found, row)) say(`Porkbun saved ${describeRecord(domainName, row)} as ${found.content}`);
   database.update(dnsRecord).set({ content: found.content }).where(eq(dnsRecord.id, row.id)).run();
 }

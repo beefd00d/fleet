@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.64.0 |
+| Version | 0.67.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:01 CST |
+| Last modified | 2027-01-01 20:09 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -333,6 +333,7 @@ Until then agents report to the machine's own name, which needs this rule instea
 
 How they work: "Fixes" in `docs/architecture.md`.
 
+- **The server refuses what the pages do not offer.** A finding that Fleet cannot fix, one that is gone, or one of a machine that Fleet does not check starts no job, also when a server function is called without a page. The same holds for confirming a preview, for running such a job again and for **This is expected**. Only a fix that failed or was cut off can be run again after its finding is gone, because its undo can still be armed.
 - **Only the owner starts one, after the preview.** No task and no check does. The job makes only what was shown: when the machine answers something else by then, it stops.
 - **Whatever can close the way in is undone by the machine unless Fleet gets in again** over a new connection through the tailnet. The undo is armed on the machine before the change and survives a restart and the end of the worker.
 - **Refused on the machine itself, and not only in the app:** every change of rules after which the tailnet would lose SSH, or after which the internet would reach SSH on a machine that was closed, also when a rule only goes away, removing a rule of Fleet, locking `root` or the admin user, and taking out a key with which Fleet or the owner log in.
@@ -449,6 +450,10 @@ and IPv6.
   machine is a takeover of all servers.
 - **The worker is alone on its network `fleet-worker`.** `web` is not on it, because `web` answers requests. Any container that joins
   this network gets the same rights, so nothing else may. Only somebody with the Docker socket can do that, and they are root anyway.
+- **The worker asks the web app through a file, not through a network.** Before each heartbeat it asks for `/healthz` through the Unix socket `web.sock` in the volume `fleet-web-socket`. So `web` stays off `fleet-worker`, and the worker off `fleet-private`.
+  The socket passes on `GET /healthz` and refuses everything else before the app sees it. What it passes on goes through `src/start.ts` like all requests, and a connection without an address is never signed in. `everyEntrance.test.ts` tries the other addresses.
+  Only user 1000 in the two containers and root can open the volume. Whoever can write there can answer in place of a `web` that is down, and so keep the external service quiet. They could send the signal themselves anyway: the worker can read its address. While `web` runs, it checks every 10 seconds that requests through the file arrive in its own process, and otherwise logs a warning and makes the file again. It cannot see a program that passes its check on to it and answers the worker by itself.
+  The volume takes at most 64 KB and 16 files, because it outlives a container that restarts. `/tmp` of each container has no limit of its own: what is in it counts for the memory limit of that container, and is gone when it restarts.
 - The exception is only on the central machine: `fleet_firewall_allows_worker_ssh`, which only `central.yml` sets.
 
 ## Fleet's SSH keys

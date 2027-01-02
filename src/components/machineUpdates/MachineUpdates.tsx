@@ -30,7 +30,7 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
           <Restart machineId={machineId} found={found} />
         </>
       ) : (
-        <Empty className="mb-4" description="Fleet has not looked for updates on this machine yet" />
+        <Empty className="mb-4" description="Fleet has not checked for updates on this machine yet" />
       )}
       {problem ? (
         <p className="mb-4 text-text-secondary">
@@ -51,7 +51,7 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
       {found && <PackageList packages={found.packages} />}
       {found && found.heldPackages.length > 0 && (
         <p className="mb-2 break-words">
-          Held back on the machine, so nothing updates them: {found.heldPackages.join(', ')}.
+          Held on the machine, so they are never updated: {found.heldPackages.join(', ')}.
         </p>
       )}
       {found !== null && (found.paidPlanCount ?? 0) > 0 && (
@@ -67,14 +67,14 @@ export function MachineUpdates({ machineId }: { machineId: string }) {
 function TrueNasVersion({ trueNas }: { trueNas: NonNullable<Updates['trueNas']> }) {
   const { source, version, newVersion, problem, readAt, isCurrent } = trueNas;
   return (
-    <section aria-label="Version of TrueNAS">
-      <h3 className="mt-0 mb-2 text-base font-semibold">Version of TrueNAS</h3>
+    <section aria-label="TrueNAS version">
+      <h3 className="mt-0 mb-2 text-base font-semibold">TrueNAS version</h3>
       {!isCurrent && (
         <Alert
           className="mb-3"
           type="warning"
           showIcon
-          title={`Old data, read by ${trueNasSources[source]} ${readAt}`}
+          title={`Outdated data, read by ${trueNasSources[source]} ${readAt}`}
         />
       )}
       <p className="mt-0 mb-2">
@@ -82,13 +82,14 @@ function TrueNasVersion({ trueNas }: { trueNas: NonNullable<Updates['trueNas']> 
       </p>
       <p className="mt-0 mb-2 break-words">
         {problem
-          ? `It is not known whether there is a newer version. ${problem}`
+          ? `It is unknown whether there is a newer version. ${problem}`
           : newVersion
-            ? `Version ${newVersion} is there to install.`
-            : 'TrueNAS knows no newer version.'}
+            ? `Version ${newVersion} is available.`
+            : 'TrueNAS reports no newer version.'}
       </p>
       <p className="mb-0 text-text-secondary">
-        Fleet never updates TrueNAS. Do it there, under System and then Update, and read its release notes first.
+        Fleet never updates TrueNAS. Update it in TrueNAS, under System and then Update, and read the release notes
+        first.
       </p>
     </section>
   );
@@ -100,10 +101,10 @@ function Waiting({ found }: { found: Found }) {
   const { securityCount, otherCount, areListsOld, listsRefreshedAt, checkedAt } = found;
   const isUnknown = securityCount === null || otherCount === null;
   const counts = isUnknown
-    ? 'Fleet does not know what waits'
+    ? 'Fleet does not know which updates are waiting'
     : securityCount + otherCount === 0
-      ? 'No updates wait'
-      : `${countOf(securityCount, 'security update')} and ${countOf(otherCount, 'other update')} wait`;
+      ? 'No updates waiting'
+      : `${countOf(securityCount, 'security update')} and ${countOf(otherCount, 'other update')} waiting`;
   // Zero from old lists would look like a machine that has everything.
   const isUnreliable = areListsOld || isUnknown;
   return (
@@ -113,16 +114,20 @@ function Waiting({ found }: { found: Found }) {
         <Alert
           type="warning"
           showIcon
-          title={isUnknown ? counts : 'Fleet cannot say what waits, because the package lists are old'}
+          title={
+            isUnknown
+              ? counts
+              : 'Fleet cannot tell which updates are waiting, because the package lists are out of date'
+          }
           description={
             isUnknown
-              ? 'The machine could not list its updates. What it said before is below'
-              : `${listsRefreshedAt ? `The machine refreshed them last on ${listsRefreshedAt}` : 'It is not known when the machine refreshed them last'}. By these lists: ${counts.toLowerCase()}`
+              ? 'The machine could not list its updates. The previous result is shown below'
+              : `${listsRefreshedAt ? `The machine last refreshed them on ${listsRefreshedAt}` : 'It is unknown when the machine last refreshed them'}. According to these lists: ${counts.toLowerCase()}`
           }
         />
       ) : (
         <p className="mb-0">
-          <TimedValue timeText={`Looked at ${checkedAt}. Package lists of ${listsRefreshedAt ?? 'an unknown time'}`}>
+          <TimedValue timeText={`Checked ${checkedAt}. Package lists from ${listsRefreshedAt ?? 'an unknown time'}`}>
             {counts}
           </TimedValue>
         </p>
@@ -146,14 +151,14 @@ function Restart({ machineId, found }: { machineId: string; found: Found }) {
           {hasRestartWindow ? (
             <>
               Fleet restarts it in its restart window, unless a check found a problem that could keep it from coming
-              back. The tab{' '}
+              back. The{' '}
               <Link to="/machines/$machineId" params={{ machineId }} search={{ tab: 'schedules' }}>
                 Schedules
               </Link>{' '}
-              says when.
+              tab shows when.
             </>
           ) : (
-            'Fleet does not restart it by itself.'
+            'Fleet does not restart it automatically.'
           )}
         </span>
       }
@@ -165,14 +170,14 @@ function SupportNote({ support, newRelease }: { support: Updates['support']; new
   const { state, endsOn, systemName, source, outdatedSince } = support;
   const name = systemName ?? 'the system';
   const move =
-    'Fleet never moves a machine to another release. Set up a new machine and move its services there, or upgrade by hand with a snapshot to go back to';
+    'Fleet never upgrades a machine to another release. Set up a new machine and move its services there, or upgrade manually with a snapshot to fall back on';
   return (
-    <section aria-label="Support of the system" className="mb-4">
+    <section aria-label="Operating system support" className="mb-4">
       {state === 'ended' && (
         <Alert
           type="error"
           showIcon
-          title={`${name} gets no security updates since ${endsOn}`}
+          title={`${name} has had no security updates since ${endsOn}`}
           description={`${move}.`}
         />
       )}
@@ -188,11 +193,11 @@ function SupportNote({ support, newRelease }: { support: Updates['support']; new
       )}
       {outdatedSince && (
         <p className="mt-2 mb-0 text-text-secondary">
-          These dates were last compared on {outdatedSince}, so they can be out of date. A newer version of Fleet can
-          have newer ones.{' '}
+          These dates were last verified on {outdatedSince}, so they may be out of date. A newer version of Fleet may
+          have newer dates.{' '}
           {source && (
             <a href={source} target="_blank" rel="noreferrer">
-              Where they come from
+              Source
             </a>
           )}
         </p>
@@ -202,12 +207,12 @@ function SupportNote({ support, newRelease }: { support: Updates['support']; new
 }
 
 function LastAutomaticRun({ found: { lastAutoRunAt, lastAutoSuccessAt, hasAutoRunFailed } }: { found: Found }) {
-  if (!lastAutoRunAt) return <p className="mb-4">No automatic run is known yet.</p>;
+  if (!lastAutoRunAt) return <p className="mb-4">No automatic run recorded yet.</p>;
   return (
     <p className="mb-4">
       {hasAutoRunFailed
-        ? `The last automatic run, on ${lastAutoRunAt}, failed. ${lastAutoSuccessAt ? `The last one that worked was on ${lastAutoSuccessAt}` : 'None that worked is known'}.`
-        : `The last automatic run was on ${lastAutoRunAt} and worked.`}
+        ? `The last automatic run, on ${lastAutoRunAt}, failed. ${lastAutoSuccessAt ? `The last successful run was on ${lastAutoSuccessAt}` : 'No successful run is known'}.`
+        : `The last automatic run, on ${lastAutoRunAt}, succeeded.`}
     </p>
   );
 }

@@ -29,9 +29,9 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt, is
   if (!pointed) throw new StepFailure('This job does not say what to test');
   const { name, records, isOutdated } = pointed;
   if (isOutdated) return skipped(outdatedNote);
-  if (isWildcard(name)) return skipped(`${name} stands for many names, so there is no site to test`);
+  if (isWildcard(name)) return skipped(`${name} is a wildcard, so there is no site to test`);
   // A site can take long to answer, and until then this job would keep the place of those that look at DNS.
-  if (!isLookingAgain) return lookAgainFirst('Fleet asks the site next');
+  if (!isLookingAgain) return lookAgainFirst('Fleet requests the site next');
   let findings: Finding[];
   try {
     findings = await Promise.all(
@@ -43,7 +43,7 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt, is
     );
   } catch (error) {
     // The worker stops, or the owner cancelled the job, which it then stays.
-    if (signal.aborted) return lookAgainIn(0, 'Fleet looks again when its worker has started');
+    if (signal.aborted) return lookAgainIn(0, 'Fleet checks again when its worker has started');
     throw error;
   }
   findings.forEach(({ text }) => log(text));
@@ -53,7 +53,7 @@ export const testSite: Step = async ({ database, job, log, signal, startedAt, is
   const isHalfBroken = has('fine') && has('same') && save.undoes === undefined;
   if (has('broken') || isHalfBroken) {
     if (Date.now() - startedAt.getTime() < longestWaitMinutes * 60_000) return lookAgainIn(pauseMilliseconds, all);
-    throw new StepFailure(`The records are changed, but the site does not work for everyone. ${all}`);
+    throw new StepFailure(`The records have been changed, but the site does not work for everyone. ${all}`);
   }
   return has('fine') ? succeededWith(all) : skipped(all);
 };
@@ -70,11 +70,11 @@ async function testAddress(
   }
   const ports = await askWebPorts(address, signal);
   if (ports.every((answer) => answer === 'no_route')) {
-    return { state: 'unchecked', text: `${address}: not checked, because Fleet has no way to it from its own machine` };
+    return { state: 'unchecked', text: `${address}: not checked, because the Fleet host has no route to it` };
   }
   // Asking for the site as well would only take the same time again, and other jobs wait for this one.
   if (!ports.includes('open')) {
-    return { state: 'broken', text: `${address} gives no answer when it is asked for ${name}` };
+    return { state: 'broken', text: `${address} does not respond to requests for ${name}` };
   }
   const { answer, earlier, isFine, isSame, isOther, description } = await compareSite(
     name,
@@ -90,10 +90,10 @@ async function testAddress(
   const isCertificateWorse = certificateProblem !== null && !earlier?.certificateProblem;
   const remarks = [
     ...(isSame ? [sameAnswerNote] : []),
-    ...(isOther ? ['This is another answer than before the change'] : []),
-    ...(isLoginNew ? ['It asks for a login or refuses, so look at the site yourself'] : []),
+    ...(isOther ? ['This response differs from the one before the change'] : []),
+    ...(isLoginNew ? ['It asks for a login or refuses access, so check the site yourself'] : []),
     ...(certificateProblem ? [`Its certificate is not valid (${certificateProblem})`] : []),
-    ...(protocol === 'http' ? ['It gives no answer over HTTPS'] : []),
+    ...(protocol === 'http' ? ['It does not respond over HTTPS'] : []),
   ];
   const text = [description, ...remarks].join('. ');
   // Pointing back can lead to a site that never had more than this.

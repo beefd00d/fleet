@@ -91,7 +91,7 @@ describe('a task that runs for each machine', () => {
     expect(dueMachines(inHours(6.1))).toEqual([id]);
   });
 
-  it('follows the schedule of the machine before the default, whether that is slower, faster or off', () => {
+  it('follows the schedule of the previous machine the default, whether that is slower, faster or off', () => {
     const [slow, fast, off, usual] = ['atlas', 'boreas', 'cronus', 'delos'].map(addManaged);
     for (const id of [slow, fast, off, usual]) saveRun(id ?? '', hoursAgo(3));
     changeDefault({ intervalSeconds: 3600 });
@@ -242,12 +242,12 @@ describe('runDueTasks', () => {
 
   it('saves why a run did nothing', async () => {
     ask(addManaged('atlas'));
-    work.readMachine.mockResolvedValue({ skipped: 'A job worked on the machine' });
+    work.readMachine.mockResolvedValue({ skipped: 'A job was running on the machine' });
     const besideLoop: RunningTasks = new Map();
     await run(besideLoop);
     await Promise.all(besideLoop.values());
     expect(database.select().from(scheduleRun).all()).toMatchObject([
-      { result: 'skipped', skipReason: 'A job worked on the machine' },
+      { result: 'skipped', skipReason: 'A job was running on the machine' },
     ]);
   });
 });

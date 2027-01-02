@@ -1,6 +1,6 @@
 import { Button, Select } from 'antd';
 import { useMemo, useState, useSyncExternalStore } from 'react';
-import { changeTimezone } from '../../functions/schedules';
+import { changeTimezone } from '../../functions/general';
 import { describeTimezone, findTimezone, listTimezones } from '../../shared';
 import { useChange } from '../common/useChange';
 import { GuideLink } from '../guides/GuideLink';
@@ -24,7 +24,7 @@ function listOptions(present: string[]) {
   return [
     { label: 'United States', options: unitedStates.map(toOption) },
     toOption(utc),
-    { label: 'All others', options: others.map(toOption) },
+    { label: 'Other timezones', options: others.map(toOption) },
   ];
 }
 
@@ -46,7 +46,7 @@ export function TimezoneLine({ timezone }: { timezone: string }) {
   const save = async (name: string) => {
     if (name === timezone) return;
     setChosen(name);
-    await change(() => changeTimezone({ data: { timezone: name } }), `Times are shown in ${name} now`);
+    await change(() => changeTimezone({ data: { timezone: name } }), `Times are now shown in ${name}`);
     setChosen(null);
   };
   return (
@@ -70,7 +70,7 @@ export function TimezoneLine({ timezone }: { timezone: string }) {
       <GuideLink to={guideLinks.timezone} iconLabel="About the timezone" />
       {device !== null && device !== timezone && (
         <span>
-          This device is in {device}.{' '}
+          This device is set to {device}.{' '}
           <Button
             type="link"
             size="small"

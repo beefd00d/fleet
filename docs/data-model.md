@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.62.0 |
+| Version | 0.65.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 16:42 CST |
+| Last modified | 2027-01-01 20:48 CST |
 
 The tables are in `src/server/database/schema/`. The lists of allowed values are in `src/shared/values.ts`, and the shapes
 of JSON columns in `src/shared/documents.ts`. `role` and `location` start
@@ -53,7 +53,7 @@ Keys in `setting` that Fleet writes, with their shapes in `src/shared`:
 |---|---|
 | `fleet_releases` | Known releases, when they were asked for, and why that failed |
 | `fleet_update` | The last version that was asked for. While `isRunning` is true, no job and no scheduled task starts. For the exception see "Updating Fleet" in `docs/architecture.md` |
-| `setup_skipped_items` | The skipped parts of the first-run setup |
+| `setup_skipped_items` | The keys of the items of "Getting started" that the owner skipped. Saving the keys of an item takes it out. `reserved_names` is put there when the list becomes empty |
 | `porkbun_check` | What the last test of the keys of Porkbun found. The keys are in a file: see `docs/security.md` |
 | `notification_target_webhook`, `_ntfy`, `_discord` | How the last message to each address went, and until when Fleet waits before the next. Never the address |
 | `tailscale_check` | What the last test of the client of Tailscale found, with an HMAC of its ID and secret. A result for another client is ignored |
@@ -317,7 +317,7 @@ See "Names of machines in DNS" and "Domains and their records" in `docs/architec
 - **When a row goes,** with everything that only Fleet knew about it:
   - A record of others: Managed is turned off, or it was deleted at Porkbun and the next reading sees that. One with a deletion that has no answer yet stays when Managed is turned off.
   - Any record that Fleet deletes at Porkbun, and a new one whose creation was refused or never arrived.
-  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Put the value of Fleet back** makes the record again in the same row. A name of a machine
+  - A record of Fleet that was deleted at Porkbun stays, with `outside`, until the owner keeps the deletion. **Restore Fleet's version** makes the record again in the same row. A name of a machine
     goes already when `publishMachineNames` finds it gone, and is made again as a new row.
   - **Undo of a deletion makes a new row** with a new ID. It has what is in `SavedRecord` and nothing else. The history of the old row has no `dns_record_id` any more.
 - A deleted record of Fleet that is being made again has no `external_id` and keeps `outside`, so that the owner is asked again when it is never made.

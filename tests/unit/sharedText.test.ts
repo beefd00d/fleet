@@ -75,9 +75,9 @@ describe('listChanges', () => {
 describe('machineDetailsSchema', () => {
   it.each([
     ['trafficResetDay', 32, 'Enter a day from 1 to 31'],
-    ['termMonths', 1.5, 'Enter whole months, from 1 to 120'],
-    ['networkGbps', 0, 'Enter a number above 0'],
-    ['networkGbps', NaN, 'Enter a number above 0'],
+    ['termMonths', 1.5, 'Enter a whole number of months, from 1 to 120'],
+    ['networkGbps', 0, 'Enter a number greater than 0'],
+    ['networkGbps', NaN, 'Enter a number greater than 0'],
     ['purpose', 'a'.repeat(201), 'Use at most 200 characters'],
     ['priceCents', -1, 'Enter a price from $0 to $1,000,000'],
   ])('says what to enter instead of %s %s', (field, value, message) => {

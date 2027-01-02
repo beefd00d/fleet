@@ -56,10 +56,10 @@ export const judgeTrueNasPools = judgeWith(
         // The spec asks for a warning when a disk is lost, and for the strongest style when the pool is.
         severity: isPoolFaulted({ status }) ? 'critical' : 'warning',
         meaning: [
-          detail ?? 'ZFS gives no reason',
+          detail ?? 'ZFS does not give a reason',
           status === degradedPool
-            ? 'It still works, but another disk that fails can take its data with it. Replace the disk in TrueNAS'
-            : `Look at ${isBoot ? 'System > Boot' : 'Storage'} in TrueNAS`,
+            ? 'It still works, but its data can be lost if another disk fails. Replace the disk in TrueNAS'
+            : `Check ${isBoot ? 'System > Boot' : 'Storage'} in TrueNAS`,
         ].join('. '),
       })),
   // The one that TrueNAS itself is on comes in an answer of its own.
@@ -94,7 +94,7 @@ export const judgeTrueNasDisks = judgeWith(
           severity: 'warning',
           meaning:
             `TrueNAS calls it ${name} now. It is in the pool ${pool ?? 'of an unknown name'}, with ${errorCount ?? 'an unknown number of'} errors. ` +
-            'Look at its cable, and replace it in TrueNAS when the errors come back',
+            'Check its cable, and replace the disk in TrueNAS if the errors come back',
         },
       ];
     }),
@@ -112,7 +112,7 @@ export const judgeTrueNasReplication = judgeWith(
         id: makeId('replication', id),
         value: describeFailedReplication(name),
         severity: 'warning',
-        meaning: `${problem ?? 'TrueNAS gives no reason'}. The copy is older than it should be`,
+        meaning: `${problem ?? 'TrueNAS does not give a reason'}. The copy is older than it should be`,
       })),
   // One that failed and runs again has not succeeded yet.
   ({ replications }) => ({
@@ -137,7 +137,7 @@ export const judgeTrueNasAlerts = judgeWith('alerts', ({ alerts, pools, replicat
       id: makeId('alert', id),
       value: showText(text),
       severity: 'warning',
-      meaning: 'TrueNAS shows this alert itself. It ends here when it ends there, or when you dismiss it there',
+      meaning: 'This is an alert from TrueNAS. It is cleared here when it is cleared or dismissed there',
     }));
 });
 
@@ -153,16 +153,20 @@ export const judgeTrueNasAccess: Judge = ({ trueNas }) => {
     notChecked: null,
   });
   if (problem?.kind === 'key' || problem?.kind === 'certificate') {
-    return found(problem.kind, problem.text, 'Fleet does not see the pools and disks until you put this right');
+    return found(problem.kind, problem.text, 'Fleet cannot see the pools and disks until you fix this');
   }
   if (problem) return { items: [], problem: problem.text, notChecked: null };
   if (data?.canChange) {
     return found(
       'rights',
       'The API key may do more than look',
-      'Whoever gets the key could change or delete your data. Use a key of a user with only the role Readonly Admin',
+      'Anyone who gets the key could change or delete your data. Use the key of a user with only the Readonly Admin role',
     );
   }
   const isKnown = data?.canChange !== null;
-  return { items: [], problem: isKnown ? null : 'Fleet could not read what the API key may do', notChecked: null };
+  return {
+    items: [],
+    problem: isKnown ? null : 'Fleet could not read the permissions of the API key',
+    notChecked: null,
+  };
 };

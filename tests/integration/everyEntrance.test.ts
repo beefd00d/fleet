@@ -1,8 +1,9 @@
 import { readdirSync, readFileSync } from 'node:fs';
+import { request as requestHttp } from 'node:http';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { databaseFileIn } from '../../src/server/settings';
+import { databaseFileIn, webSocketFileIn } from '../../src/server/settings';
 import { ownerLogin, signedHeaders, startFleet, type RunningFleet } from '../startFleet';
 
 // The only addresses that answer without a sign-in. Adding one here needs a reason in docs/security.md.
@@ -158,6 +159,43 @@ describe('every entrance', () => {
     const response = await request('/healthz', 'GET');
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({ status: 'ok' });
+  });
+
+  describe('the file through which the worker asks', () => {
+    const askThroughFile = (path: string, method: string, headers: Record<string, string> = {}) =>
+      new Promise<{ status: number | undefined; text: string }>((resolve, reject) => {
+        const socketPath = webSocketFileIn(fleet.dataDirectory);
+        const asked = requestHttp({ socketPath, path, method, headers, agent: false }, (response) => {
+          let text = '';
+          response.on('data', (part: Buffer) => (text += part.toString()));
+          response.on('end', () => resolve({ status: response.statusCode, text }));
+        });
+        asked.once('error', reject);
+        asked.end();
+      });
+    const forged = { ...signedHeaders, 'X-Forwarded-For': '127.0.0.1', 'Sec-Fetch-Site': 'same-origin' };
+
+    it('says whether Fleet works', async () => {
+      expect(await askThroughFile('/healthz', 'GET')).toEqual({ status: 200, text: '{"status":"ok"}' });
+    });
+
+    it('passes on nothing else, also with the login of the owner', async () => {
+      const [asset = ''] = readdirSync('dist/client/assets');
+      const addresses = [
+        ...closedPaths,
+        '/healthz?x=1',
+        '//healthz',
+        `/assets/${asset}`,
+        `/_serverFn/${serverFunctions[0]}`,
+      ];
+      const requests = [
+        ...addresses.flatMap((path) => methods.map((method) => [path, method] as const)),
+        ...methods.filter((method) => method !== 'GET').map((method) => ['/healthz', method] as const),
+      ];
+      for (const [path, method] of requests) {
+        expect(await askThroughFile(path, method, forged), `${method} ${path}`).toEqual({ status: notFound, text: '' });
+      }
+    });
   });
 
   it('cannot be shown in a frame of another site', async () => {

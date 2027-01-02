@@ -145,7 +145,7 @@ function saveFamily(transaction: Transaction, target: Monitor, { family, results
         cause,
       })
       .run();
-    recordChange(transaction, target, `${wordOutage(target).is}: ${cause ?? 'no answer'}`);
+    recordChange(transaction, target, `${wordOutage(target).is}: ${cause ?? 'no response'}`);
   } else if (isOver.includes(state) && failuresInARow === 0) endIncident();
   if (seenExpiry) warnAboutCertificate(transaction, target, new Date(seenExpiry), checkedAt);
 }

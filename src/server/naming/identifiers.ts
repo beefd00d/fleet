@@ -25,7 +25,7 @@ export function previewIdentifier(
   const mainRole = database.select().from(role).where(eq(role.id, mainRoleId)).get();
   const place = database.select().from(location).where(eq(location.id, locationId)).get();
   if (!mainRole || !place) {
-    return refuse('This role or location no longer exists. Load the page again');
+    return refuse('This role or location no longer exists. Reload the page');
   }
 
   const existing = database.select().from(machine).where(eq(machine.name, name)).get();
@@ -44,7 +44,7 @@ export function previewIdentifier(
     return refuse(problem);
   }
   if (mainRole.code === centralRoleCode && central && central.id !== existing?.id) {
-    return refuse(`${mainRole.name} is only for ${central.name ?? 'the machine'}, which Fleet runs on`);
+    return refuse(`${mainRole.name} is only for ${central.name ?? 'the machine'}, the Fleet host`);
   }
   const locationProblem = findLocationProblem(database, place);
   if (locationProblem !== null) return refuse(locationProblem);

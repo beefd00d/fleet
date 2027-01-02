@@ -24,6 +24,7 @@ x-both: &both
     - /var/lib/fleet/app/status:/host/status:ro
     # The folder, because each run of fleet-audit replaces the file in it.
     - /var/lib/fleet/audit:/host/audit:ro
+    - socket:/socket
   # Only this group can read what fleet-audit finds. Without a number: nobody, so Fleet runs without its answers.
   group_add:
     - ${FLEET_AUDIT_GROUP:-65534}
@@ -33,7 +34,7 @@ x-environment: &environment
   FLEET_HOST_DIRECTORY: /host
   FLEET_RELEASES_ADDRESS: ${FLEET_RELEASES_ADDRESS:?}
   FLEET_TIMEZONE: ${FLEET_TIMEZONE:?}
-  # Where the first-run setup starts, and what a new machine gets too.
+  # Values that Fleet starts with, and that a new machine gets too.
   FLEET_ADMIN_USER: ${FLEET_ADMIN_USER:-}
   FLEET_BASE_DOMAIN: ${FLEET_BASE_DOMAIN:-}
   # Without these two, Fleet runs but cannot set up machines.
@@ -44,6 +45,7 @@ x-environment: &environment
   FLEET_TAILSCALE_CLIENT_ID: ${FLEET_TAILSCALE_CLIENT_ID:-}
   FLEET_TAILSCALE_CLIENT_SECRET: ${FLEET_TAILSCALE_CLIENT_SECRET:-}
   FLEET_AUDIT_DIRECTORY: /host/audit
+  FLEET_SOCKET_DIRECTORY: /socket
 
 services:
   web:
@@ -85,3 +87,15 @@ networks:
     name: fleet-worker
     driver_opts:
       com.docker.network.bridge.name: br-fleet-worker
+
+volumes:
+  # The worker asks the web app here whether it works, because they share no network. In memory and not beside the database:
+  # on a full disk a new file there can take the last block that SQLite needs. Only user 1000, which both run as, can open it.
+  # The number of files is limited too, because they use memory of the machine until both containers are gone.
+  # Docker keeps the old options of a volume that exists, without an error. Changed ones need a new name here.
+  socket:
+    name: fleet-web-socket
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: size=64k,nr_inodes=16,mode=0700,uid=1000,gid=1000,nosuid,nodev,noexec

@@ -11,15 +11,15 @@ import { guideLinks } from '../guides/guideLinks';
 const bytesPerMegabyte = 1_000_000;
 
 const reasonLabels: Record<string, string> = {
-  scheduled: 'On schedule',
-  manual: 'By hand',
+  scheduled: 'Scheduled',
+  manual: 'Manual',
   'before-update': 'Before an update',
-  'before-go-back': 'Before going back',
+  'before-go-back': 'Before a rollback',
   'before-restore': 'Before a restore',
-  'before-undo': 'Before a change that was cut off was undone',
-  'from-elsewhere': 'Copied here to restore it',
+  'before-undo': 'Before an interrupted change was undone',
+  'from-elsewhere': 'Copied here to be restored',
   damaged: 'Damaged, cannot be restored',
-  'before-migration': 'Before a change of the tables',
+  'before-migration': 'Before a database migration',
 };
 
 type ShownBackup = Awaited<ReturnType<typeof fetchBackups>>['backups'][number];
@@ -32,7 +32,7 @@ const tableProperties: ProTableProps<ShownBackup, Record<string, unknown>> = {
   cardBordered: true,
   scroll: { x: 'max-content' },
   columns: [
-    { title: 'Made', dataIndex: 'madeAt' },
+    { title: 'Created', dataIndex: 'madeAt' },
     { title: 'Reason', dataIndex: 'reason', renderText: (reason: string) => reasonLabels[reason] ?? reason },
     {
       title: 'Size',
@@ -49,13 +49,13 @@ export function BackupPage() {
   const [isBusy, setIsBusy] = useState(false);
   const backUp = async () => {
     setIsBusy(true);
-    await runChange(() => backUpNow(), 'The backup is made');
+    await runChange(() => backUpNow(), 'Backup created');
     setIsBusy(false);
   };
   return (
     <div className="flex max-w-settings flex-col gap-4">
       {data.hasLastRunFailed && (
-        <Alert type="error" showIcon title="The last backup on schedule failed. The reason is in Fleet's log." />
+        <Alert type="error" showIcon title="The last scheduled backup failed. The reason is in Fleet's log." />
       )}
       <ProTable<ShownBackup>
         {...tableProperties}
@@ -68,9 +68,9 @@ export function BackupPage() {
         ]}
       />
       <Typography.Paragraph type="secondary">
-        Backups on schedule: {data.schedule}. <Link to="/settings/schedules">Schedules</Link> has the time. Each backup
-        is kept for 14 days. They are on the same disk as Fleet, in <code>/var/lib/fleet/app/data/backups</code>. To go
-        back to one, run <code>sudo fleet restore &lt;file&gt;</code> on this machine.{' '}
+        Scheduled backups: {data.schedule}. The time is set in <Link to="/settings/schedules">Schedules</Link>. Each
+        backup is kept for 14 days. They are on the same disk as Fleet, in <code>/var/lib/fleet/app/data/backups</code>.
+        To restore one, run <code>sudo fleet restore &lt;file&gt;</code> on the Fleet host.{' '}
         <GuideLink to={guideLinks.restore}>Backups and restore</GuideLink>
       </Typography.Paragraph>
       {data.pulse && <PulseBackups pulse={data.pulse} />}
@@ -82,15 +82,15 @@ function PulseBackups({ pulse }: { pulse: NonNullable<Awaited<ReturnType<typeof 
   return (
     <>
       {pulse.isRunning && (
-        <Alert type="info" showIcon title="A backup of Pulse is being made. Pulse is away for some seconds." />
+        <Alert type="info" showIcon title="Pulse is being backed up. It is unavailable for a few seconds." />
       )}
       {!pulse.isRunning && pulse.problem && <Alert type="warning" showIcon title={pulse.problem} />}
       <ProTable<ShownBackup> {...tableProperties} headerTitle="Backups of Pulse" dataSource={pulse.backups} />
       <Typography.Paragraph type="secondary">
-        Made after a backup of Fleet on schedule, at most twice a day, and with <b>Back up now</b>, at most 6 times a
-        day and once in 10 minutes. Pulse is stopped for a moment each time. They hold the history, settings and secrets
-        of Pulse, and only root can read them, in <code>/var/lib/fleet/pulse-backups</code>. Each is kept for 14 days.
-        To go back to one, run <code>sudo fleet restore &lt;file&gt;</code> on this machine.
+        Created after a scheduled backup of Fleet, at most twice a day, and with <b>Back up now</b>, at most 6 times a
+        day and once every 10 minutes. Pulse is stopped briefly each time. They contain the history, settings and
+        secrets of Pulse, are stored in <code>/var/lib/fleet/pulse-backups</code>, and only root can read them. Each
+        backup is kept for 14 days. To restore one, run <code>sudo fleet restore &lt;file&gt;</code> on the Fleet host.
       </Typography.Paragraph>
     </>
   );

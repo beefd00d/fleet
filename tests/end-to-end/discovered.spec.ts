@@ -16,7 +16,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   const found = page.getByRole('list', { name: 'Found' });
   await expect(found.getByRole('button', { name: 'Ignore' })).toHaveCount(3);
   await expect(page.getByText(/^Tailscale was last read/)).toBeVisible();
-  await expect(found.getByText('It can be machine-01 after a new installation', { exact: false })).toBeVisible();
+  await expect(found.getByText('It may be machine-01 after a reinstallation', { exact: false })).toBeVisible();
   await expectNoSidewaysScrolling(page);
   await takeScreenshot(page, 'discovered');
 
@@ -32,13 +32,13 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   // The machine that it probably is, is chosen already.
   await cardOf('machine-01-1').getByRole('button', { name: 'Link' }).click();
   const links = page.getByRole('list', { name: 'Linked by you' });
-  await expect(links).toContainText('machine-01-1 of Tailscale is machine-01');
+  await expect(links).toContainText('machine-01-1 in Tailscale is machine-01');
   await links.getByRole('button', { name: 'Remove link' }).click();
   await page.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(cardOf('machine-01-1')).toHaveCount(1);
 
   await cardOf('basalt').getByRole('button', { name: 'Add as a new machine' }).click();
-  await expect(page.getByText('This adds basalt, which Tailscale knows')).toBeVisible();
+  await expect(page.getByText('This adds basalt, which was found in Tailscale')).toBeVisible();
   await page.getByRole('radio', { name: 'At home', exact: true }).check();
   await page.getByRole('radio', { name: /Applications/ }).check();
   await page.getByRole('button', { name: 'Continue', exact: true }).click();
@@ -49,7 +49,7 @@ test('lists devices that Fleet does not know, and links, ignores or adds them', 
   await page.getByRole('button', { name: 'Add this machine' }).click();
   await expect(page.locator('.ant-page-header-heading')).toContainText('app01.lon');
   await openPage(page, `${address}/discovered`);
-  await expect(links).toContainText('basalt of Tailscale is basalt');
+  await expect(links).toContainText('basalt in Tailscale is basalt');
   await expect(cardOf('basalt')).toHaveCount(0);
 });
 
@@ -58,9 +58,9 @@ test('says why Tailscale cannot be read, and how old the list is', async ({ page
     prepare: (database) => addPollState(database, 120, 'Tailscale cannot be reached'),
   });
   await openPage(page, `${address}/discovered`);
-  await expect(page.getByText('This is old data').first()).toBeVisible();
+  await expect(page.getByText('This data is outdated').first()).toBeVisible();
   await expect(page.getByText('Tailscale cannot be reached').first()).toBeVisible();
-  await expect(page.getByText('Nothing waits for you here')).toBeVisible();
+  await expect(page.getByText('Nothing to review')).toBeVisible();
 });
 
 test('says on the dashboard why Tailscale has never been read', async ({ page, startOwnFleet }) => {
@@ -72,16 +72,20 @@ test('says on the dashboard why Tailscale has never been read', async ({ page, s
     prepare: (database) =>
       database
         .insert(integrationState)
-        .values({ integration: 'tailscale', lastAttemptAt: new Date(), problem: 'The client may not read devices' })
+        .values({
+          integration: 'tailscale',
+          lastAttemptAt: new Date(),
+          problem: 'The client has no permission to read devices',
+        })
         .run(),
   });
   await openPage(page, address);
   await expect(page.getByText('Tailscale cannot be read')).toBeVisible();
-  await expect(page.getByText('The client may not read devices')).toBeVisible();
+  await expect(page.getByText('The client has no permission to read devices')).toBeVisible();
 });
 
 test('says nothing on the dashboard about services that nobody has set up', async ({ page, startOwnFleet }) => {
-  const problem = 'It is not set up. See Settings > Integrations';
+  const problem = 'It is not set up. Connect it in Settings > Integrations';
   const { address } = await startOwnFleet({
     prepare: (database) =>
       database
@@ -98,7 +102,7 @@ test('says nothing on the dashboard about services that nobody has set up', asyn
 test('changes a limit, and refuses one that makes no sense', async ({ page, startOwnFleet }) => {
   const { address } = await startOwnFleet();
   await openPage(page, `${address}/settings/health`);
-  const disk = page.getByLabel('Disk used');
+  const disk = page.getByLabel('Disk usage');
   await expect(disk).toHaveValue('85');
   await disk.fill('');
   await page.getByRole('button', { name: 'Save' }).click();

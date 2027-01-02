@@ -39,7 +39,7 @@ export function saveLocation(database: Database, { id = '', ...values }: Locatio
     (transaction): SavedLocation => {
       const existing = transaction.select().from(location).where(eq(location.id, id)).get();
       if (id && !existing) {
-        return refuse('This location no longer exists. Load the page again');
+        return refuse('This location no longer exists. Reload the page');
       }
       const isCodeNew = existing?.code !== values.code;
       if (existing?.inUse && isCodeNew) {
@@ -47,7 +47,9 @@ export function saveLocation(database: Database, { id = '', ...values }: Locatio
       }
       const codeUser = isCodeNew && findCodeUser(transaction, { id, code: values.code });
       if (codeUser) {
-        return refuse(`${codeUser.city} (${codeUser.country}) already uses the code ${values.code}. Choose another`);
+        return refuse(
+          `${codeUser.city} (${codeUser.country}) already uses the code ${values.code}. Choose a different one`,
+        );
       }
       if (!existing) {
         const same = transaction

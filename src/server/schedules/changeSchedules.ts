@@ -61,13 +61,13 @@ export function findTimingProblem(target: Pick<ScheduleTarget, 'taskKey'>, timin
   const { minimumSeconds, maximum } = definition;
   const shortest = findShortestPause(timing, minimumSeconds);
   if (shortest === null) {
-    return 'This is no cron expression that ever comes. It has five fields: minute, hour, day of the month, month and day of the week';
+    return 'This cron expression is not valid or never runs. It needs five fields: minute, hour, day of the month, month and day of the week';
   }
   if (definition.needsWindow && (timing.windowStart === null || timing.cronExpression === null)) {
-    return 'Choose a day and when the window begins and ends';
+    return 'Choose a day, and when the window starts and ends';
   }
   if (timing.windowStart !== null && timing.windowStart === timing.windowEnd) {
-    return 'The window must end at another time than it starts';
+    return 'The window must not end at the time it starts';
   }
   if (shortest < minimumSeconds) return describeMinimum(definition);
   if (definition.isKeptByMachine && !isDaily(timing)) return 'The machine does this once a day. Choose a time of day';
@@ -80,7 +80,7 @@ export function findTargetProblem(database: Reader, { taskKey, machineId }: Sche
   if (machineId === null) return null;
   if (!isMachineTask(taskKey)) return 'This task does not run on a machine';
   if (!readTaskMachines(database)(taskKey).some(({ id }) => id === machineId)) {
-    return 'Fleet does nothing on this machine by itself';
+    return 'Fleet does nothing automatically on this machine';
   }
   const { isKeptByMachine, needsWindow } = taskDefinitions[taskKey];
   // They change the machine, and nobody would bring a time that it keeps itself to it.
@@ -174,14 +174,14 @@ export function runTaskNow(database: Database, target: ScheduleTarget, actor: st
   const problem = findTargetProblem(database, target);
   if (problem) return refuse(problem);
   const { isKeptByMachine, needsWindow } = taskDefinitions[taskKey];
-  if (isKeptByMachine) return refuse('The machine starts this by itself');
-  if (needsWindow) return refuse('This only happens in its window. A restart now is on the tab Updates of the machine');
+  if (isKeptByMachine) return refuse('The machine starts this itself');
+  if (needsWindow) return refuse("This only happens in its window. To restart now, use the machine's Updates tab");
   if (!isMachineTask(taskKey) || machineId !== null) {
     requestTask(database, { taskKey, machineId, actor });
     return { ok: true };
   }
   const machines = readTaskMachines(database)(taskKey);
-  if (machines.length === 0) return refuse('Fleet checks no machine yet');
+  if (machines.length === 0) return refuse('Fleet does not check any machines yet');
   database.transaction((transaction) =>
     machines.forEach(({ id }) => requestTask(transaction, { taskKey, machineId: id, actor })),
   );

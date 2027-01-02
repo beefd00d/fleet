@@ -312,7 +312,7 @@ function describeSystem(system: System, { pools, parts, runs, notRead }: Answers
     ...(pools && !own ? [partNames.pools] : []),
     ...(parts && !ownParts ? [partNames.parts] : []),
     ...(runs && !ownRuns ? [partNames.runs] : []),
-  ].map((part) => `${part}: Pulse gave an answer in a form that Fleet does not know`);
+  ].map((part) => `${part}: Pulse sent a response in a format that Fleet does not recognize`);
   const cpu = metrics?.cpu?.percent ?? metrics?.cpu?.value ?? null;
   const data: TrueNasData = {
     version: truenas.version,
@@ -368,7 +368,7 @@ export async function readTrueNasOfPulse(
   );
   const systems = listed.flatMap(({ value }) => (value ? [value] : []));
   if (systems.length < listed.length) {
-    writeLog('error', 'Pulse described a TrueNAS system in a form that Fleet does not know', {
+    writeLog('error', 'Pulse described a TrueNAS system in a format that Fleet does not recognize', {
       count: listed.length - systems.length,
     });
   }

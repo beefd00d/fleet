@@ -16,8 +16,8 @@ export function UpdatesCount({ machines }: { machines: MachineSummary[] }) {
         Security updates
       </Link>
       {`: ${[
-        ...(waiting > 0 || unknown === 0 ? [`wait on ${waiting} of ${counts.length} machines`] : []),
-        ...(unknown > 0 ? [`not known for ${unknown}`] : []),
+        ...(waiting > 0 || unknown === 0 ? [`waiting on ${waiting} of ${counts.length} machines`] : []),
+        ...(unknown > 0 ? [`unknown for ${unknown}`] : []),
       ].join(', ')}`}
     </p>
   );

@@ -265,9 +265,9 @@ describe('the suggested location', () => {
   it('leaves the choice to the owner for an unknown address and without a database', () => {
     const nothing = { detected: null, location: null, disagreement: null };
     const unknown = suggestLocation(database, databaseFile, { address: '198.51.100.1' });
-    expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not know/) });
+    expect(unknown).toEqual({ ...nothing, note: expect.stringMatching(/does not recognize/) });
     const missing = suggestLocation(database, `${databaseFile}.missing`, { address: addresses.newYork });
-    expect(missing).toEqual({ ...nothing, note: expect.stringMatching(/does not work/) });
+    expect(missing).toEqual({ ...nothing, note: expect.stringMatching(/is not working/) });
   });
 
   describe('when it disagrees', () => {

@@ -193,7 +193,7 @@ it('names the kinds of disk in plain words', () => {
   expect(kind('sda', 'ssd', 'iscsi')).toBe('Network disk');
   expect(kind('mmcblk0', 'ssd', null)).toBe('Memory card or eMMC');
   expect(kind('sda', 'virtual', 'usb')).toBe('Virtual disk');
-  expect(kind('sda', 'unknown', null)).toBe('Disk of an unknown kind');
+  expect(kind('sda', 'unknown', null)).toBe('Disk of unknown type');
 });
 
 it('writes sizes as df does', () => {

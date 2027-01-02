@@ -140,7 +140,7 @@ export function applyTrueNasAnswer(
     outside: { answers: [], problems: [], notChecked: [] },
     trueNas: {
       data: isUsable ? reading.data : null,
-      problem: isUsable ? null : (own?.problem?.text ?? 'Pulse has no new answer of this TrueNAS system'),
+      problem: isUsable ? null : (own?.problem?.text ?? 'Pulse has no new data from this TrueNAS system'),
       own,
     },
     now,

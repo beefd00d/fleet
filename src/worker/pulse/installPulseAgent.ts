@@ -90,13 +90,13 @@ async function hasReported(asking: Parameters<typeof hasAgentReported>[0], token
 async function waitForReport({ log, signal }: JobContext, access: PulseAccess, tokenId: string) {
   for (let look = 0; look < mostLooks; look += 1) {
     if (await hasReported({ access, signal }, tokenId)) {
-      log('Pulse has the first report of the agent');
+      log("Pulse has received the agent's first report");
       return;
     }
     await wait(lookPauseMilliseconds, undefined, { signal });
   }
   throw new StepFailure(
-    'The agent runs, but Pulse got no report from it. Look at it on the machine with: journalctl -u pulse-agent',
+    'The agent is running, but Pulse has received no report from it. Check it on the machine with: journalctl -u pulse-agent',
   );
 }
 
@@ -107,11 +107,11 @@ async function addProxmoxNode(context: JobContext, access: PulseAccess) {
   const host = findTailnetHost(context);
   if (!host) return skipped(offTailnetNote);
   const token = readProxmoxToken(settings, machineId);
-  if (!token) throw new StepFailure('Fleet has no API token of this node. Run its setup again from Jobs');
+  if (!token) throw new StepFailure('Fleet has no API token for this node. Run its setup again from the Jobs tab');
   protectSecret(token.secret);
   const { output, problems } = await runAsRoot(context, openWayIn(context), { script: certificateScript });
   const fingerprint = /=((?:[0-9A-F]{2}:){31}[0-9A-F]{2})\s*$/i.exec(output)?.[1];
-  if (!fingerprint) throw new StepFailure(`The certificate of the node could not be read: ${problems}`);
+  if (!fingerprint) throw new StepFailure(`The node's certificate could not be read: ${problems}`);
   const name = database.select({ name: machine.name }).from(machine).where(eq(machine.id, machineId)).get()?.name;
   const result = await saveProxmoxNode(
     { access, signal },
