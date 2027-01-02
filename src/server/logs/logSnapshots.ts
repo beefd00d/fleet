@@ -57,12 +57,33 @@ const errorsSchema = z.object({
 });
 export type LogErrors = z.infer<typeof errorsSchema>;
 
+/** What the store of a log server does with the lines that it gets. */
+const storeStateSchema = z.object({
+  /** Since it started. Only whether the number grows says something. */
+  receivedLines: count,
+  /** Since when it stores no line of today although lines arrive, or null. */
+  refusingSince: moment.nullable(),
+  /** Its disk is nearly full, so it takes nothing. The machines keep their lines. */
+  isReadOnly: z.boolean(),
+  /** It has lines from later than tomorrow, which could push out those of today. */
+  hasLaterDays: z.boolean(),
+  /** Stored lines with a time in the future. */
+  linesAhead: count,
+  /** Lines from later than tomorrow that it did not store, since it started. */
+  discardedLines: count,
+});
+export type LogStoreState = z.infer<typeof storeStateSchema>;
+
 /** How a log server answers. Kept with the machine that it runs on. */
 const serverStateSchema = z.object({
   /** When it last answered, or when Fleet first asked it. */
   lastAnswerAt: moment,
   /** Since when it has answered each time. Null while it does not. */
   answersSince: moment.nullable(),
+  /** The first and the last failure of a time in which it never answered for long without one. Null after a calm time. */
+  trouble: z.object({ since: moment, until: moment }).nullable().default(null),
+  /** Of the last answer that Fleet understood. */
+  store: storeStateSchema.nullable().default(null),
 });
 export type LogServerState = z.infer<typeof serverStateSchema>;
 

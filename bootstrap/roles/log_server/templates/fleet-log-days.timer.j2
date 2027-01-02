@@ -1,0 +1,10 @@
+[Unit]
+Description=Looks every hour for days from the future in the log server
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1h
+AccuracySec=1min
+
+[Install]
+WantedBy=timers.target

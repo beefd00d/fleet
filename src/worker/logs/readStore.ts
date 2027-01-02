@@ -1,0 +1,102 @@
+import { anyLineQuery, lineCountQuery, lineCountsQuery } from '../../server/logs/errorQuery';
+import type { LogStoreState } from '../../server/logs/logSnapshots';
+import { VictoriaLogsError } from '../../server/integrations/victoriaLogs';
+import { silentMinutes, type LogServer } from '../../shared';
+import { askMetrics, readMetric } from '../logServers/storeMetrics';
+import { askOne, readCount } from './askLogServers';
+
+const minute = 60_000;
+const millisecondsPerDay = 24 * 60 * minute;
+/** Clocks that are right still differ a little. */
+const clockAllowance = 10 * minute;
+/** No version of the store that Fleet installed takes lines from later than this. */
+const mostDaysAhead = 3;
+
+/** VictoriaLogs keeps one part for each day in UTC. */
+const startOfDay = (moment: number) => Math.floor(moment / millisecondsPerDay) * millisecondsPerDay;
+
+export interface StoreReading {
+  receivedLines: number;
+  /** Null just after midnight, when nobody can tell. */
+  hasLinesOfToday: boolean | null;
+  isReadOnly: boolean;
+  hasLaterDays: boolean;
+  linesAhead: number;
+  /** By journal ID, of the machines that Fleet knows. */
+  linesAheadOf: ReadonlyMap<string, number>;
+  discardedLines: number;
+}
+
+/** What the store does with the lines that it gets. Null when it does not say all of it. */
+export async function readStore(
+  server: LogServer,
+  readToken: string,
+  { journalIds, now, signal }: { journalIds: readonly string[]; now: Date; signal: AbortSignal },
+): Promise<StoreReading | null> {
+  const metrics = await askMetrics(server, readToken, signal);
+  if (metrics === null) return null;
+  // Without any line yet it has no number for these.
+  const receivedLines = readMetric(metrics, 'vl_rows_ingested_total') ?? 0;
+  const newestSeconds = readMetric(metrics, 'vl_storage_log_max_timestamp_seconds') ?? 0;
+  const readOnly = readMetric(metrics, 'vl_storage_is_read_only');
+  const discardedLines = readMetric(metrics, 'vl_rows_dropped_total', 'reason="too_big_timestamp"');
+  if (readOnly === null || discardedLines === null) return null;
+
+  const today = startOfDay(now.getTime());
+  const ahead = {
+    from: new Date(now.getTime() + clockAllowance),
+    until: new Date(today + mostDaysAhead * millisecondsPerDay),
+    signal,
+  };
+  try {
+    const isJustAfterMidnight = now.getTime() - today <= silentMinutes * minute;
+    const ofToday = isJustAfterMidnight
+      ? null
+      : await askOne(server, readToken, {
+          query: anyLineQuery,
+          from: new Date(today),
+          until: now,
+          mostRows: 2,
+          signal,
+        });
+    const [total] = await askOne(server, readToken, { ...ahead, query: lineCountQuery, mostRows: 2 });
+    const linesAhead = total ? readCount(total.lines) : 0;
+    const rows =
+      linesAhead > 0 && journalIds.length > 0
+        ? await askOne(server, readToken, {
+            ...ahead,
+            query: lineCountsQuery(journalIds),
+            mostRows: journalIds.length + 1,
+          })
+        : [];
+    return {
+      receivedLines,
+      hasLinesOfToday: ofToday && ofToday.length > 0,
+      isReadOnly: readOnly > 0,
+      hasLaterDays: newestSeconds * 1000 >= startOfDay(now.getTime() + clockAllowance) + 2 * millisecondsPerDay,
+      linesAhead,
+      linesAheadOf: new Map(rows.map(({ journal_id: id = '', lines }) => [id, readCount(lines)])),
+      discardedLines,
+    };
+  } catch (error) {
+    if (error instanceof VictoriaLogsError) return null;
+    throw error;
+  }
+}
+
+/** The store says nowhere that it refuses lines. But then it goes on receiving some, and has none of today. */
+export function judgeStore(reading: StoreReading, before: LogStoreState | null, now: Date): LogStoreState {
+  const { receivedLines, hasLinesOfToday, isReadOnly, hasLaterDays, linesAhead, discardedLines } = reading;
+  // After a restart it counts from 0.
+  const hasRestarted = before !== null && receivedLines < before.receivedLines;
+  const hasReceived = before !== null && receivedLines > (hasRestarted ? 0 : before.receivedLines);
+  const since = before?.refusingSince ?? (hasLinesOfToday === false && hasReceived ? now.toISOString() : null);
+  return {
+    receivedLines,
+    refusingSince: hasLinesOfToday ? null : since,
+    isReadOnly,
+    hasLaterDays,
+    linesAhead,
+    discardedLines,
+  };
+}

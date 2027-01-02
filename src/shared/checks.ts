@@ -454,10 +454,10 @@ export const checkDefinitions = {
     fix: null,
     appliesFrom: 'always',
   },
-  // Judged by a task of its own too. One difference for each log server.
+  // Judged by a task of its own too. One difference for each log server, and those of the log server on the machine itself.
   logs_silent: {
     area: 'services',
-    title: 'The logs arrive on every log server',
+    title: 'The logs arrive on the log servers',
     findingTitle: 'The logs do not arrive',
     severity: 'warning',
     fix: null,

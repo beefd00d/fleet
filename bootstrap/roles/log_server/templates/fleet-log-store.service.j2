@@ -11,10 +11,13 @@ StateDirectoryMode=0700
 RuntimeDirectory=fleet-log-store
 RuntimeDirectoryMode=0700
 LoadCredential=store-password:{{ log_server_access_folder }}/store-password
+# With "1d", the least that it can do, lines of tomorrow are the only ones from the future. With more, it could have two days after today. It always
+# keeps the two newest days, so when the disk limit is reached it would delete today and refuse every new line.
 # Everything from other machines comes through the gateway and the reader of syslog, and the password keeps other programs of this machine from going around it.
 ExecStart=/usr/local/bin/victoria-logs \
   -storageDataPath=/var/lib/fleet-log-store \
   -retentionPeriod={{ log_server_retention_days }}d \
+  -futureRetention=1d \
   -retention.maxDiskSpaceUsageBytes={{ log_server_limit }} \
   -storage.minFreeDiskSpaceBytes={{ log_server_free_space }} \
   -memory.allowedPercent=60 \

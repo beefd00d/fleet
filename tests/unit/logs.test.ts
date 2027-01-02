@@ -19,6 +19,7 @@ import {
 import type { LogRow } from '../../src/server/integrations/victoriaLogs';
 import { saveAudit } from '../../src/server/detection/savedAudit';
 import { claimJob } from '../../src/server/jobs/claimJob';
+import { readLogDelivery } from '../../src/server/logServers/readLogDelivery';
 import { logServerAccess, logServersKey } from '../../src/server/logServers/logServers';
 import { describeErrors, startErrorReading } from '../../src/server/logs/describeErrors';
 import * as errorQuery from '../../src/server/logs/errorQuery';
@@ -32,6 +33,7 @@ import { findSilentMachines } from '../../src/worker/logs/findSilentMachines';
 import { readLogErrors } from '../../src/worker/logs/readLogErrors';
 import { runJob } from '../../src/worker/runJob';
 import { exampleGroup, exampleJournalId, listQuestions, readLogAnswers } from '../logAnswers';
+import { expectReadableEntries } from '../readableEntries';
 import { addTailscaleReading, createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
 const minute = 60_000;
@@ -74,18 +76,22 @@ function addMachine(name: string, journalId: string | null, sends = true) {
   return id;
 }
 
-type Question = 'count' | 'groups' | 'known' | 'lastLines';
+type Question = 'count' | 'groups' | 'known' | 'lastLines' | 'ofToday' | 'ahead' | 'aheadOf';
 type Answer = LogRow[] | ((response: ServerResponse, query: string) => unknown);
 function findQuestion(query: string): Question {
+  if (query === errorQuery.anyLineQuery) return 'ofToday';
+  if (query === errorQuery.lineCountQuery) return 'ahead';
+  if (query.includes('count() as lines')) return 'aheadOf';
   if (query.includes('rename _MACHINE_ID as journal_id')) return 'lastLines';
   if (query.includes('| limit ')) return 'groups';
   return query.includes('as unclassified') && !query.includes('stats by') ? 'count' : 'known';
 }
 
-async function startLogServer(answers: Partial<Record<Question, Answer>> = {}) {
+async function startLogServer(answers: Partial<Record<Question, Answer>> = {}, metrics: () => string = () => '') {
   const asked: { question: Question; query: string; start: number; end: number }[] = [];
   const server = createServer((request, response) => {
-    void text(request).then((body) => {
+    if (request.url === '/store/metrics') return response.end(metrics());
+    return void text(request).then((body) => {
       const { query = '', start = '', end = '' } = Object.fromEntries(new URLSearchParams(body));
       const question = findQuestion(query);
       asked.push({ question, query, start: Date.parse(start), end: Date.parse(end) });
@@ -567,7 +573,9 @@ describe('machines whose logs stop', () => {
       silentFor === null
         ? { lastAnswerAt: at(minute), answersSince: at(24 * hour) }
         : { lastAnswerAt: at(silentFor), answersSince: null };
-    database.transaction((transaction) => saveLogServerState(transaction, machineId, state));
+    database.transaction((transaction) =>
+      saveLogServerState(transaction, machineId, { ...state, trouble: null, store: null }),
+    );
   }
   const prepare = async (...agoOnEach: (number | null)[]) => {
     const atlas = addMachine('atlas', exampleJournalId);
@@ -628,7 +636,7 @@ describe('machines whose logs stop', () => {
     await look();
     expect(resultOf(atlas)?.status).toBe('changed');
     setServers({ machineId: server.machineId, ...nowhere });
-    await expect(look()).rejects.toThrow();
+    await look();
     expect(resultOf(atlas)?.status).toBe('changed');
     setServers(server);
     await look();
@@ -699,7 +707,7 @@ describe('machines whose logs stop', () => {
     const sections = { system: { machine_id: { status: 'known', value: { id: exampleJournalId } } } };
     database.transaction((transaction) => saveAudit(transaction, atlas, { schema_version: 1, sections }, new Date()));
     setServers({ machineId: server.machineId, ...nowhere });
-    await expect(look()).rejects.toThrow();
+    await look();
     expect(resultOf(atlas)?.status).toBe('changed');
     setServers({ machineId: server.machineId, port: (await startLogServer()).port });
     setServerState(server.machineId, null);
@@ -716,7 +724,7 @@ describe('machines whose logs stop', () => {
     const longAgo = new Date(Date.now() - 5 * hour);
     database.update(snapshot).set({ fetchedAt: longAgo }).where(eq(snapshot.integration, 'log_server')).run();
     setServers({ machineId, ...nowhere });
-    await expect(look()).rejects.toThrow();
+    await look();
     expect(resultOf(machineId)?.status).not.toBe('changed');
   });
 
@@ -731,8 +739,236 @@ describe('machines whose logs stop', () => {
         })
       ).port,
     });
-    await expect(look()).rejects.toThrow();
-    expect(resultOf(atlas)?.status).not.toBe('changed');
+    await look();
+    expect(resultOf(atlas)?.status).toBe('unknown');
+  });
+
+  describe('with a log server that is away, flaps or is just back', () => {
+    const start = new Date('2026-12-15T10:00:00Z');
+    type Times = (minuteOfDay: number) => boolean;
+    const fine: Times = () => true;
+    const down: Times = () => false;
+    /** Every second look finds it away. */
+    const flapping: Times = (at) => (at / 5) % 2 === 0;
+    const backAt =
+      (moment: number): Times =>
+      (at) =>
+        at >= moment;
+
+    /**
+     * Looks every 5 minutes at two machines and the log servers. `sender` sends to those servers in `sendsTo`, and `steady` to all.
+     * Lines that wait for a server arrive when it is back.
+     */
+    async function run({
+      servers: times,
+      sendsTo,
+      until = 30,
+    }: {
+      servers: Times[];
+      sendsTo: number[];
+      until?: number;
+    }) {
+      vi.useFakeTimers({ toFake: ['Date'], now: start });
+      onTestFinished(() => void vi.useRealTimers());
+      const sender = addMachine('atlas', exampleJournalId);
+      const steady = addMachine('basalt', otherJournalId);
+      const servers = await Promise.all(
+        times.map(async (isUp, index) => {
+          const machineId = addMachine(`log0${index + 1}`, String(index).repeat(32), false);
+          const answer = (response: ServerResponse) => {
+            const at = (Date.now() - start.getTime()) / minute;
+            if (!isUp(at)) return response.writeHead(502).end();
+            const rows = [lastLine(0, otherJournalId), ...(sendsTo.includes(index) ? [lastLine()] : [])];
+            return response.end(rows.map((row) => JSON.stringify(row)).join('\n'));
+          };
+          return { machineId, port: (await startLogServer({ lastLines: answer })).port };
+        }),
+      );
+      setServers(...servers);
+      for (let at = 0; at <= until; at += 5) {
+        vi.setSystemTime(start.getTime() + at * minute);
+        await look();
+      }
+      const critical = database.select().from(notification).all();
+      return { sender, steady, servers: servers.map(({ machineId }) => machineId), critical };
+    }
+
+    it.each([
+      ['both are fine', [fine, fine], 'ok', 'changed', 'changed'],
+      ['one is down', [fine, down], 'ok', 'ok', 'changed'],
+      ['one flaps', [fine, flapping], 'ok', 'ok', 'changed'],
+      ['one is just back', [fine, backAt(25)], 'ok', 'ok', 'changed'],
+      ['both are down', [down, down], 'unknown', 'unknown', 'unknown'],
+      ['the only one is fine', [fine], 'ok', 'ok', 'changed'],
+      ['the only one is down', [down], 'unknown', 'unknown', 'unknown'],
+      ['the only one flaps', [flapping], 'unknown', 'unknown', 'unknown'],
+      ['the only one is just back', [backAt(25)], 'unknown', 'unknown', 'unknown'],
+    ] as const)('when %s, decides by those that can tell', async (_, servers, toAll, toFirst, toNone) => {
+      for (const [sendsTo, expected] of [
+        [[0, 1], toAll],
+        [[0], toFirst],
+        [[], toNone],
+      ] as const) {
+        database = await createDatabase();
+        machines = prepareMachines(database);
+        const { sender, steady } = await run({ servers: [...servers], sendsTo: [...sendsTo] });
+        expect(resultOf(sender)?.status).toBe(expected);
+        expect(resultOf(steady)?.status).toBe(toAll);
+        expect(resultOf(sender)?.checkedAt.getTime()).toBe(Date.now());
+      }
+    });
+
+    it('says why nobody can tell, and since when', async () => {
+      const { sender } = await run({ servers: [(at) => at < 30], sendsTo: [0], until: 40 });
+      expect(textOf(sender)).toContain('The log server log01 has not responded since Dec 15, 2026, 10:25 AM');
+    });
+
+    it.each([
+      ['flaps', flapping],
+      ['is down', down],
+    ])('tells the owner once of a server that %s for an hour', async (_, isUp) => {
+      const { servers, critical } = await run({
+        servers: [fine, (at) => at > 300 || isUp(at)],
+        sendsTo: [0, 1],
+        until: 300,
+      });
+      expect(critical).toHaveLength(1);
+      expect(critical[0]?.body).toContain('has not worked reliably for more than an hour');
+      expect(resultOf(servers[1] ?? '')?.status).toBe('changed');
+    });
+
+    it('ends it after a calm hour', async () => {
+      const ended = await run({ servers: [(at) => at > 90 || flapping(at)], sendsTo: [0], until: 160 });
+      expect(ended.critical).toHaveLength(1);
+      expect(resultOf(ended.servers[0] ?? '')?.status).toBe('ok');
+      expect(resultOf(ended.sender)?.status).toBe('ok');
+    });
+
+    it('makes none of one short outage', async () => {
+      const { servers, critical } = await run({ servers: [(at) => at < 20 || at > 30], sendsTo: [0], until: 180 });
+      expect(critical).toHaveLength(0);
+      expect(resultOf(servers[0] ?? '')?.status).toBe('ok');
+    });
+  });
+
+  describe('with lines from the future', () => {
+    const noon = new Date('2026-12-15T12:00:00Z');
+    const metrics = (received: number, { newest = noon, readOnly = 0, discarded = 0 } = {}) =>
+      [
+        `vl_rows_ingested_total{type="nativeinsert"} ${received}`,
+        `vl_storage_log_max_timestamp_seconds ${newest.getTime() / 1000}`,
+        `vl_storage_is_read_only{path="/data"} ${readOnly}`,
+        `vl_rows_dropped_total{reason="debug"} 5`,
+        `vl_rows_dropped_total{reason="too_big_timestamp"} ${discarded}`,
+      ].join('\n');
+    const line: LogRow[] = [{ _time: noon.toISOString() }];
+
+    async function prepareStore() {
+      vi.useFakeTimers({ toFake: ['Date'], now: noon });
+      onTestFinished(() => void vi.useRealTimers());
+      const atlas = addMachine('atlas', exampleJournalId);
+      const logMachine = addMachine('log01', otherJournalId, false);
+      setServerState(logMachine, null);
+      const state = {
+        metrics: metrics(100),
+        ofToday: line,
+        ahead: '0',
+        aheadOf: [] as LogRow[],
+        lastLines: [lastLine()],
+      };
+      const send = (rows: () => LogRow[]) => (response: ServerResponse) =>
+        response.end(
+          rows()
+            .map((row) => JSON.stringify(row))
+            .join('\n'),
+        );
+      const { port } = await startLogServer(
+        {
+          lastLines: send(() => state.lastLines),
+          ofToday: send(() => state.ofToday),
+          ahead: send(() => [{ lines: state.ahead }]),
+          aheadOf: send(() => state.aheadOf),
+        },
+        () => state.metrics,
+      );
+      setServers({ machineId: logMachine, port });
+      const told = () => database.select().from(notification).all();
+      return { atlas, logMachine, state, told };
+    }
+
+    it('tells once that a store discards the lines of today, and does not blame the machines', async () => {
+      const { atlas, logMachine, state, told } = await prepareStore();
+      await look();
+      expect(resultOf(logMachine)?.status).toBe('ok');
+      Object.assign(state, { ofToday: [] });
+      await look();
+      // Nothing was sent meanwhile, so nothing was refused.
+      expect(told()).toHaveLength(0);
+      for (const received of [200, 300, 50]) {
+        Object.assign(state, { metrics: metrics(received), lastLines: [] });
+        await look();
+      }
+      expect(told()).toHaveLength(1);
+      expect(told()[0]?.body).toContain('discards new lines');
+      expectReadableEntries(database, [/critical finding/]);
+      expect(resultOf(atlas)?.status).toBe('unknown');
+      expect(textOf(atlas)).toContain('does not store new lines');
+      const shown = () => readLogDelivery(database, settings).servers[0]?.health;
+      expect(shown()).toMatchObject({ isRefusing: true });
+      // An answer without the numbers ends nothing.
+      state.metrics = '';
+      await look();
+      expect(resultOf(logMachine)?.status).toBe('changed');
+      Object.assign(state, { metrics: metrics(60), ofToday: line, lastLines: [lastLine()] });
+      await look();
+      expect(resultOf(logMachine)?.status).toBe('ok');
+      expect(resultOf(atlas)?.status).toBe('ok');
+      expect(shown()).toMatchObject({ isRefusing: false });
+      expect(told()).toHaveLength(1);
+    });
+
+    it('does not take the first minutes of a day for a refusal', async () => {
+      const { logMachine, state, told } = await prepareStore();
+      vi.setSystemTime(new Date('2026-12-16T00:04:00Z'));
+      Object.assign(state, { ofToday: [] });
+      await look();
+      state.metrics = metrics(200);
+      await look();
+      expect(resultOf(logMachine)?.status).not.toBe('changed');
+      expect(told()).toHaveLength(0);
+    });
+
+    it('finds days later than tomorrow and a full disk', async () => {
+      const { logMachine, state } = await prepareStore();
+      state.metrics = metrics(100, { newest: new Date('2026-12-16T23:59:00Z') });
+      await look();
+      expect(resultOf(logMachine)?.status).toBe('ok');
+      state.metrics = metrics(100, { newest: new Date('2026-12-17T00:00:00Z'), readOnly: 1 });
+      await look();
+      expect(resultOf(logMachine)?.differences?.map(({ id }) => id)).toEqual([
+        'log_server_full',
+        'log_server_later_days',
+      ]);
+    });
+
+    it('names the machine whose lines are ahead, as one finding whatever their number is', async () => {
+      const { atlas, state } = await prepareStore();
+      for (const lines of ['7', '9']) {
+        Object.assign(state, {
+          ahead: '12',
+          aheadOf: [{ journal_id: exampleJournalId, lines }],
+          metrics: metrics(100, { discarded: 3 }),
+        });
+        await look();
+      }
+      expect(textOf(atlas)).toContain('9 lines have a time in the future');
+      const changes = database.select().from(event).where(eq(event.machineId, atlas)).all();
+      expect(changes.filter(({ type }) => type === 'check_changed')).toHaveLength(1);
+      expect(readLogDelivery(database, settings).servers[0]?.health).toMatchObject({
+        linesAhead: 12,
+        discardedLines: 3,
+      });
+    });
   });
 
   it('ends all when the log servers are taken out', async () => {

@@ -248,6 +248,12 @@ export const knownGroupsQuery = (journalId: string, groups: readonly { service: 
   );
 
 const streamsOf = (journalIds: readonly string[]) => `{_MACHINE_ID in (${listOf(journalIds)})}`;
+/** Whether there is any line at all. The time range comes with the question. */
+export const anyLineQuery = '* | limit 1 | fields _time';
+export const lineCountQuery = '* | stats count() as lines';
+export const lineCountsQuery = (journalIds: readonly string[]) =>
+  join(streamsOf(journalIds), 'stats by (_MACHINE_ID) count() as lines', 'rename _MACHINE_ID as journal_id');
+
 /** One row for each of these machines of which there is a line, with its `journal_id` and the times of the `first` and the `last`. */
 export const lineTimesQuery = (journalIds: readonly string[]) =>
   join(

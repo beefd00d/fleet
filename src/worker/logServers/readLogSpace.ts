@@ -1,22 +1,7 @@
 import { saveLogSpace, type LogUsage } from '../../server/logServers/logSpace';
 import { logServerAccess, readLogServers } from '../../server/logServers/logServers';
-import { readLimitedText } from '../../server/integrations/limitedText';
-import type { LogServer } from '../../shared';
 import type { FleetTask } from '../tasks/task';
-
-const answerMilliseconds = 10_000;
-const mostAnswerBytes = 4 * 1024 * 1024;
-const metricsPath = '/store/metrics';
-
-/** Adds up every metric with this name, whatever its labels say. Null when there is none. */
-function readMetric(text: string, name: string): number | null {
-  const values = text
-    .split('\n')
-    .filter((line) => line.startsWith(`${name}{`) || line.startsWith(`${name} `))
-    .map((line) => Number(line.slice(line.lastIndexOf(' ') + 1)));
-  if (values.length === 0 || values.some((value) => !Number.isFinite(value) || value < 0)) return null;
-  return values.reduce((sum, value) => sum + value, 0);
-}
+import { askMetrics, readMetric } from './storeMetrics';
 
 export function readUsage(machineId: string, text: string): LogUsage | null {
   const usedBytes = readMetric(text, 'vl_data_size_bytes');
@@ -29,21 +14,6 @@ export function readUsage(machineId: string, text: string): LogUsage | null {
   return { machineId, usedBytes, limitBytes, freeBytes, days: Math.floor(days), isReadOnly: readOnly > 0 };
 }
 
-async function askServer({ machineId, address, port }: LogServer, readToken: string, signal: AbortSignal) {
-  try {
-    const response = await fetch(`http://${address}:${port}${metricsPath}`, {
-      headers: { Authorization: `Bearer ${readToken}` },
-      redirect: 'error',
-      signal: AbortSignal.any([signal, AbortSignal.timeout(answerMilliseconds)]),
-    });
-    if (response.ok) return readUsage(machineId, await readLimitedText(response, mostAnswerBytes));
-    await response.body?.cancel();
-  } catch {
-    signal.throwIfAborted();
-  }
-  return null;
-}
-
 /** Saves how much space each log server uses. */
 export const readLogSpace: FleetTask = async (database, settings, signal) => {
   const servers = readLogServers(database);
@@ -51,7 +21,12 @@ export const readLogSpace: FleetTask = async (database, settings, signal) => {
   if (servers.length === 0) return { skipped: 'There is no log server yet' };
   const saved = logServerAccess.read(settings);
   if (saved.state !== 'set') throw new Error('The log server tokens cannot be decrypted');
-  const answers = await Promise.all(servers.map((server) => askServer(server, saved.access.readToken, signal)));
+  const answers = await Promise.all(
+    servers.map(async (server) => {
+      const metrics = await askMetrics(server, saved.access.readToken, signal);
+      return metrics === null ? null : readUsage(server.machineId, metrics);
+    }),
+  );
   const found = answers.filter((answer) => answer !== null);
   database.transaction((transaction) => saveLogSpace(transaction, found), { behavior: 'immediate' });
   if (found.length < servers.length) {

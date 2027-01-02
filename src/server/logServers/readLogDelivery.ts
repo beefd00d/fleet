@@ -3,13 +3,16 @@ import { logRoleCode, mostLogServers, readAuditCheck, type Audit, type LogServer
 import type { Reader } from '../database/connection';
 import { machine } from '../database/schema';
 import { readSavedAudit } from '../detection/savedAudit';
+import { formatMoment } from '../formatMoment';
 import type { AccessSettings } from '../integrations/sealedAccess';
+import { readLogServerState } from '../logs/logSnapshots';
 import { listCheckedMachines } from '../machines/checkedMachines';
 import { findDeployProblem, findSendingProblem, findTestProblem, listRoleCodes } from './findLogProblem';
 import { describeSpace, readLogSpaceState } from './logSpace';
 import { readLogServers } from './logServers';
 
 const hoursPerDay = 24;
+const longestHealthMilliseconds = 60 * 60_000;
 
 /** From the last check. `other` sends to another list than the one of Fleet. */
 export type SendingState = 'yes' | 'no' | 'other' | 'unknown';
@@ -44,8 +47,23 @@ function findCoveredHours(audit: Audit | undefined): number | null {
   return Math.floor((delivery.buffer_bytes / mostPerDay) * hoursPerDay);
 }
 
+/** What the last look at the log server found, or null without one in the last hour. */
+function readHealth(database: Reader, machineId: string, now: Date) {
+  const state = readLogServerState(database, machineId);
+  if (!state || now.getTime() - state.savedAt.getTime() > longestHealthMilliseconds) return null;
+  const { answersSince, lastAnswerAt, store } = state;
+  return {
+    silentSince: answersSince === null ? formatMoment(new Date(lastAnswerAt)) : null,
+    isRefusing: store !== null && store.refusingSince !== null,
+    hasLaterDays: store?.hasLaterDays ?? false,
+    isReadOnly: store?.isReadOnly ?? false,
+    linesAhead: store?.linesAhead ?? 0,
+    discardedLines: store?.discardedLines ?? 0,
+  };
+}
+
 /** What the page shows about the way of the logs. Only from the database, so it never waits for a log server. */
-export function readLogDelivery(database: Reader, settings: AccessSettings) {
+export function readLogDelivery(database: Reader, settings: AccessSettings, now = new Date()) {
   const servers = readLogServers(database);
   const names = new Map(
     database
@@ -77,11 +95,14 @@ export function readLogDelivery(database: Reader, settings: AccessSettings) {
     mostServers: mostLogServers,
     servers: (servers ?? []).map(({ machineId, address }) => {
       const usage = usages.find((one) => one.machineId === machineId);
+      const health = readHealth(database, machineId, now);
       return {
         machineId,
         name: nameOf(machineId),
         address,
-        space: usage ? { text: describeSpace(usage), isReadOnly: usage.isReadOnly } : null,
+        space: usage ? describeSpace(usage) : null,
+        isReadOnly: health ? health.isReadOnly : (usage?.isReadOnly ?? false),
+        health,
         testProblem: findTestProblem(database, machineId, settings),
         installProblem: findDeployProblem(database, machineId, settings),
       };

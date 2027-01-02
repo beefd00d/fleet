@@ -18,6 +18,7 @@ import {
   type SftpSpace,
   type WatchedFolder,
 } from '../../shared';
+import type { LogStoreState } from '../logs/logSnapshots';
 import type { HardwareHistory } from '../hardware/hardwareSnapshot';
 import type { SlowResult } from '../benchmarks/compareRuns';
 import type { dnsRecord, machine, updateState } from '../database/schema';
@@ -112,6 +113,16 @@ export interface SftpLook {
   foldersWithClosedParts: readonly string[];
 }
 
+/** The log server that runs on the machine. */
+export interface OwnLogServer {
+  /** When it last responded, if it does not respond now. */
+  silentSince: string | null;
+  /** Since when it fails again and again, or never responds. Null when that is no longer than `unsteadyMinutes`. */
+  unsteadySince: string | null;
+  /** Null when it did not say it this time. */
+  store: LogStoreState | null;
+}
+
 /** What the log servers say about the lines of a machine. */
 export interface LogLook {
   /** Each that gets logs, in the order in which they are asked. */
@@ -125,8 +136,10 @@ export interface LogLook {
   }[];
   /** Why none of them can say anything about the machine, or null. */
   notChecked: string | null;
-  /** Null when this machine is no log server. Otherwise when it last answered, if it does not answer now. */
-  ownServer: { silentSince: string | null } | null;
+  /** Its lines with a time in the future on the log server that has most of them. Null when no log server could say it. */
+  linesAhead: number | null;
+  /** Null when this machine is no log server. */
+  ownServer: OwnLogServer | null;
 }
 
 /** Everything that the checks of one machine are judged from. */
