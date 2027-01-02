@@ -4,7 +4,7 @@ import type { ZodType } from 'zod';
 import { useSettingForm, type SettingFormOptions } from './useSettingForm';
 
 interface SettingCardProps<Value, Typed> extends SettingFormOptions<Value, Typed> {
-  title?: string;
+  title: string;
   /** Of the form, which makes the IDs of its fields. */
   name: string;
   toValue: (typed: Typed) => unknown;

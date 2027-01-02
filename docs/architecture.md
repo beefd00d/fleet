@@ -2144,7 +2144,7 @@ value when there is none, and saves it with `writeSavedSetting` and an event. No
 `docs/data-model.md`.
 
 Its form is a `common/SettingCard` on a page of Settings, as in `HealthLimitsForm`. Give it the saved value, the fields, the two conversions between the value and what the fields hold, and the
-schema of the server. It makes the card, the form and the button:
+schema of the server. It makes the card, the form and the button. Every card has a title, and what the owner reads first is inside it, above the fields:
 
 - **Nothing is saved by changing a control.** The form has one primary button **Save** below its fields, which is disabled until something differs from what is saved.
   A button that starts something, such as **Back up now** or **Reset to default** of a schedule, works at once. **Fill in the defaults** on a `SettingCard` only fills in the fields, and **Save** is still needed. Filters that only change what is shown are no settings.
