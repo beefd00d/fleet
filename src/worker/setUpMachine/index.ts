@@ -8,7 +8,7 @@ import { publishMachineNames } from '../../server/dns/machineNames';
 import { oneAtATime } from '../../server/dns/oneAtATime';
 import { recordEvent } from '../../server/events/events';
 import { findStepSkip } from '../../server/jobs/setupPlan';
-import type { JobStepKey, SetupJobType } from '../../shared';
+import { lifecyclesToSetUp, type JobStepKey, type SetupJobType } from '../../shared';
 import { readNewMachine } from '../checks/readNewMachine';
 import { skipped, StepFailure, succeeded, succeededWith, type Step } from '../jobContext';
 import type { JobDefinition } from '../jobDefinitions';
@@ -133,7 +133,7 @@ export const defineSetup = <Key extends JobStepKey<SetupJobType>>(
     database
       .update(machine)
       .set({ lifecycle: 'bootstrapping' })
-      .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, ['draft', 'failed'])))
+      .where(and(eq(machine.id, job.machineId ?? ''), inArray(machine.lifecycle, lifecyclesToSetUp)))
       .run();
   },
   end: (transaction, { id, machineId, status }) => {

@@ -490,7 +490,7 @@ It asks for the key, and removes it from the machine when the setup has succeede
 
 ## Log servers
 
-Two machines with the role `log` keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Each is three services of systemd, see "Role: log_server" in `docs/bootstrap.md`.
+Two machines with the role Logging keep the logs of all machines, each a full copy, for 30 days or until they use 70% of the disk. The guide "Log servers" has the steps to set them up. Each is three services of systemd, see "Role: log_server" in `docs/bootstrap.md`.
 
 | Seen | What to do |
 |---|---|
@@ -510,7 +510,7 @@ sudo sh -c 'printf "user = fleet:%s" "$(cat /etc/fleet/log-server/store-password
 
 A new log server gets new lines only. The older days come from the other one, as snapshots of its partitions, one for each day in UTC. **Wait until the day after** the new server began: the other one then has all of that day, and the new one only a part.
 
-1. Set the machine up with the role `log`, and choose **Install the log server** and **Send from all machines** in **Settings > Integrations**.
+1. Set the machine up with the role Logging, and choose **Install the log server** and **Send from all machines** in **Settings > Integrations**.
 2. The next day, as root on the **good** log machine (`sudo -i`):
 
    ```

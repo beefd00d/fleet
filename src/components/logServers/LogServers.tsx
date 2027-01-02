@@ -160,6 +160,29 @@ function CandidateList({ candidates }: Pick<ShownLogDelivery, 'candidates'>) {
   );
 }
 
+function NotSetUpList({ notSetUp, roleName }: Pick<ShownLogDelivery, 'notSetUp' | 'roleName'>) {
+  return (
+    <div>
+      <p className="mt-0 mb-2">
+        {notSetUp.length === 1 ? 'This machine has' : 'These machines have'} the role {roleName}, but Fleet has not set{' '}
+        {notSetUp.length === 1 ? 'it' : 'them'} up yet:
+      </p>
+      <ul className="m-0 flex list-none flex-col gap-2 p-0" aria-label="Machines to set up first">
+        {notSetUp.map(({ id, name, canSetUp }) => (
+          <li key={id} className="flex flex-wrap items-center gap-2">
+            <MachineLink id={id} name={name} />
+            {canSetUp && (
+              <Link to="/machines/$machineId/setup" params={{ machineId: id }} aria-label={`Set up ${name}`}>
+                Set up
+              </Link>
+            )}
+          </li>
+        ))}
+      </ul>
+    </div>
+  );
+}
+
 function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
   const change = useChange();
   const { modal } = App.useApp();
@@ -225,27 +248,26 @@ function SenderList({ machines }: Pick<ShownLogDelivery, 'machines'>) {
 /** The way of the logs: the two log servers, and which machine sends to them. */
 export function LogServers() {
   const { data } = useSuspenseQuery(logDeliveryQuery());
-  const { servers, candidates, machines, coveredHours, mostServers } = data;
+  const { servers, candidates, notSetUp, machines, coveredHours, mostServers, roleName } = data;
+  const isOneMissing = servers.length < mostServers;
   const missing = describeCopies(data);
   return (
     <div className="flex flex-col gap-4">
       <p className="m-0">
         Every machine sends its logs to two log servers, and each log server keeps all logs for up to 30 days, or until
         they reach its limit. The two newest days always stay, so they can use more than the limit, until only 5% of the
-        disk is free. Each log server needs its own machine, with the role <code>log</code>.{' '}
+        disk is free. Each log server needs its own machine, with the role {roleName}.{' '}
         <GuideLink to={guideLinks.logServers}>How it works</GuideLink>
       </p>
       {missing && <Alert type="warning" showIcon title={missing} />}
       {servers.length > 0 && <ServerList servers={servers} />}
-      {servers.length < mostServers &&
-        (candidates.length > 0 ? (
-          <CandidateList candidates={candidates} />
-        ) : (
-          <p className="m-0">
-            No {servers.length === 1 ? 'other ' : ''}machine has the role <code>log</code> yet. Add one and choose that
-            role.
-          </p>
-        ))}
+      {isOneMissing && candidates.length > 0 && <CandidateList candidates={candidates} />}
+      {isOneMissing && notSetUp.length > 0 && <NotSetUpList notSetUp={notSetUp} roleName={roleName} />}
+      {isOneMissing && candidates.length + notSetUp.length === 0 && (
+        <p className="m-0">
+          No {servers.length === 1 ? 'other ' : ''}machine has the role {roleName} yet. Add one and choose that role.
+        </p>
+      )}
       {servers.length > 0 && (
         <>
           <SenderList machines={machines} />

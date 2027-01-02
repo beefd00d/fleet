@@ -112,8 +112,29 @@ test('without a log server it says so, and what is needed', async ({ page, start
   await openPage(page, `${address}/settings/integrations`);
   const card = page.getByTestId('log-servers');
   await expect(card.getByText('Logs are not being collected')).toBeVisible();
-  await expect(card.getByText('Add one and choose that role')).toBeVisible();
+  await expect(card.getByText('No machine has the role Logging yet. Add one and choose that role')).toBeVisible();
   await expect(card.getByRole('button', { name: 'Send from all machines' })).toHaveCount(0);
+});
+
+test('with machines that are not set up yet it names them and leads to their setup', async ({
+  page,
+  startOwnFleet,
+}) => {
+  const prepare = (database: Database) => {
+    const ids = addMachines(database);
+    for (const id of ids.slice(0, 2)) {
+      database.update(machine).set({ lifecycle: 'draft', manageLevel: 'record' }).where(eq(machine.id, id)).run();
+    }
+  };
+  const { address } = await startOwnFleet({ installer: true, environment, prepare });
+  await openPage(page, `${address}/settings/integrations`);
+  const card = page.getByTestId('log-servers');
+  await expect(card.getByText('have the role Logging, but Fleet has not set them up yet')).toBeVisible();
+  await expect(card.getByText('Add one and choose that role')).toHaveCount(0);
+  await expectNoSidewaysScrolling(page);
+  await expectReadableText(page);
+  await card.getByRole('link', { name: 'Set up basalt' }).click();
+  await expect(page).toHaveURL(/\/machines\/[^/]+\/setup/);
 });
 
 test('with one it says that there is only one copy, and offers the next', async ({ page, startOwnFleet }) => {

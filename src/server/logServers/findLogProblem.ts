@@ -38,6 +38,10 @@ export const listRoleCodes = (database: Reader, machineId: string): string[] => 
     .map(({ code }) => code),
 ];
 
+/** As the owner sees it in the forms, where roles can be renamed. */
+export const readLogRoleName = (database: Reader): string =>
+  database.select({ name: role.name }).from(role).where(eq(role.code, logRoleCode)).get()?.name ?? logRoleCode;
+
 /** Only one log server may be away at a time, because TrueNAS waits for none. */
 const isLogServerAtWork = (database: Reader) =>
   Boolean(
@@ -74,7 +78,7 @@ export function findDeployProblem(
   const roles = listRoleCodes(database, machineId);
   if (roles.includes(storageRoleCode))
     return 'Logs never go to a storage machine, so that each can be rebuilt without the other';
-  if (!roles.includes(logRoleCode)) return `Give the machine the role ${logRoleCode} first`;
+  if (!roles.includes(logRoleCode)) return `Give the machine the role ${readLogRoleName(database)} first`;
   const servers = readLogServers(database);
   if (!servers) return unreadableServers;
   if (servers.length >= mostLogServers && !servers.some((server) => server.machineId === machineId)) {

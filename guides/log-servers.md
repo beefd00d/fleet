@@ -7,14 +7,14 @@ tested:
 tested_versions:
 ---
 
-**Your part:** two machines with the role `log`, one click on each to install the log server, and one click to send the logs of all machines there.
+**Your part:** two machines with the role **Logging**, one click on each to install the log server, and one click to send the logs of all machines there.
 
 Each of the two keeps a full copy, so you can lose one without losing any logs. Choose different providers and locations if you can. Neither may be the Fleet host, the machine that Fleet runs on, or a machine that keeps backups.
 
 ## Steps
 
-1. **You:** add two machines with the role `log`, and let Fleet set them up. 1 to 2 vCPU, 2 GB of RAM and 50 GB of disk are enough to start with.
-2. **You:** open **Settings > Integrations**, and under **Log servers** choose **Install the log server** for the first one. This takes a few minutes. Then do the same for the second.
+1. **You:** add two machines with the role **Logging**, and let Fleet set them up. 1 to 2 vCPU, 2 GB of RAM and 50 GB of disk are enough to start with.
+2. **You:** open **Settings > Integrations**, and under **Log servers** choose **Install the log server** for the first one. This takes a few minutes. Then do the same for the second, before you go on: with only one, there is only one copy, and every machine has to be told again about the second.
 3. **Fleet:** installs VictoriaLogs, reachable only on your tailnet. It keeps logs for 30 days, and uses at most 70% of the disk.
 4. **You:** choose **Send from all machines**. Fleet starts one job for each machine. Do this again after you add a log server.
    For a TrueNAS system, [set it up](truenas.md) after that, even if Fleet has set it up before.
