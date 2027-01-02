@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.83.0 |
+| Version | 0.84.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 05:15 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 What was proven on real machines, what the design must do because of it, and how the app does it.
 
@@ -542,6 +542,20 @@ one of the files with the secret key has all of them.** So does whoever controls
 - The key stays on each machine after the setup, for the admin user, who has sudo without a password.
 - **The setup takes it away from root, or from whoever the first login was,** as its last work (`removeSetupKey`), once two new logins as the admin user have worked, and with the same undo as every change of who gets in. Other keys in that file stay. A failure is only logged: the check "Fleet's key still lets root in" then reports it, with **Fix it**. Not on a Proxmox node, whose cluster also uses the file of root.
 - Every machine has the same key. Replacing it is not built.
+
+### Private keys of certificates
+
+Whoever has the private key of a certificate can pretend to be that site until the certificate ends. No certificate exists yet. This is where the keys will be:
+
+| Where | Who can read them |
+|---|---|
+| `/data/certificates/<ID of the certificate>`, mode 0600 in a folder with 0700, locked with AES-256-GCM like the SSH keys | Whoever has the data folder and the secret key, and whoever controls `web` or the worker. Only the worker has a reason to |
+| Dokploy's database, on the Fleet host, in clear | Whoever controls Dokploy, has its full API key, or is root there |
+| `/etc/dokploy/traefik/dynamic/certificates/` on the machine of the site, in clear | **Every user of that machine,** because Dokploy writes the key with mode 0644 (`KNOWN_ISSUES.md` 610) |
+
+- **Never in Fleet's database,** so they are in no backup of Fleet. After a loss Fleet gets new certificates.
+- The ID is checked before it becomes the name of a file.
+- Answers of Dokploy have the key in them. The client gives on only ID, name and server, and its errors have no text of Dokploy.
 
 ### The home gateway
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.144.0 |
+| Version | 0.145.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:43 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -584,6 +584,7 @@ for each type, and `pnpm typecheck` fails when a key has none.
 | `register_in_dokploy` | `dokploy` | `registerInDokploy` in `src/worker/dokploy/registerInDokploy.ts`, the same as in a setup |
 | `send_logs` | `logs` | `sendLogs` in `src/worker/logServers/sendLogs.ts`. See "Sending logs" |
 | `deploy_log_server`, `test_log_servers` | The same name | `deployLogServer.ts` and `testLogServers.ts` in the same folder |
+| `issue_certificate`, `deliver_certificate`, `protect_private_name` | The same name | Not built, and nothing starts them. See "Certificates: the foundation" |
 | `read_log_errors` | `read_log_errors` | `readLogErrors` in `src/worker/logs/readLogErrors.ts`. Belongs to no machine. See "Errors in the logs" |
 | `update_names` | `dns` | `publishNames` in `src/worker/setUpMachine/index.ts` |
 | `try_monitor` | `try_monitor` | `tryMonitor` in `src/worker/uptime/tryMonitor.ts`. Saves nothing but what it found |
@@ -1341,9 +1342,33 @@ Each restart is an event `machine_restarted`. When the machine is not back or ha
 | 4D, reading logs | Built. See "Errors in the logs" | Tasks `log_counts`, `log_silence`; job `read_log_errors`; check `logs_silent`; tab `errors` |
 | 4E, logs of TrueNAS | Built. See "The setup of a TrueNAS system" | Step `truenas_logs`; `planLogs`, `findTrueNasLogsProblem` |
 
+- **The packages of Phase 4b (HTTPS):** see "Certificates: the foundation".
   A page, a card or a column is added together with its work, never before.
 - The checks of Phase 3 are in `ownTaskCheckKeys`, so a full check never judges them. The tasks with `runsOn: 'sftp'` run on SFTP storage with a row in `sftp_endpoint`, and on nothing else. `readTaskMachines` in `checkedMachines.ts` says on which machines a task runs, for the scheduler, the schedules and their pages alike.
 - **Another column or table:** rule 12 of `AGENTS.md` counts: at most one migration in a work branch, made last. Most packages of Phase 3 were told to make none and to ask the lead. That was the way of that phase only.
+
+## Certificates: the foundation
+
+Fleet does not get, deliver or show a certificate yet. What exists is what the three packages of Phase 4b share:
+
+| What | Where |
+|---|---|
+| The certificate and its private key, sealed, one file for each | `src/server/certificates/certificateFiles.ts`. Who can read them: "Private keys of certificates" in `docs/security.md` |
+| Let's Encrypt or its staging service | Setting `certificate_settings`, `readCertificateSettings` and `saveCertificateSettings`. `readAcmeDirectory` gives the address. No form changes it yet |
+| The certificates in Dokploy | `listCertificates`, `createCertificate`, `replaceCertificate`, `removeCertificate` of `changeDokploy`. What Dokploy does with them: "Certificates" under "Dokploy" in `docs/integrations.md` |
+| From a new certificate to the machines | `queueDeliveries` queues one job `deliver_certificate` for each row of `certificate_target`. Call it in `saveRest` of `saveCertificateFiles`, so that no machine is forgotten |
+
+| Package | Where its work goes | Keys and types |
+|---|---|---|
+| 4b-1, getting and renewing | `src/worker/certificates/`, `src/server/certificates/`, `src/server/checks/judges/certificates.ts` | Task `certificates_renew`; job `issue_certificate` with `certificateId`; check `https_certificate` |
+| 4b-2, delivering | `src/worker/certificateDelivery/`, `src/server/certificateDelivery/` | Job `deliver_certificate` with `certificateTargetId` |
+| 4b-3, private names | `src/worker/privateNames/`, `src/server/checks/judges/privateNames.ts` | Task `private_names_check`; job `protect_private_name`; check `private_name_refused` |
+
+- **The steps, tasks and judges of these keys are stand-ins** (`isNotBuilt`, `notBuiltTask`, `isNotJudged`). Nothing starts the jobs, the tasks have `isBuilt: false`, and the checks apply to no machine. Each stand-in is in the file of its package, so no package has to change a list of another one.
+  The last package removes the three functions.
+- **Save only through `saveCertificateFiles`.** It refuses a key that does not belong to the certificate. Dokploy and Traefik say nothing about such a pair, and every visitor then sees a certificate error.
+- **The setting counts for the next certificate.** One that exists keeps its issuer until it is renewed. Whoever builds the form has to say that browsers refuse the certificates of staging.
+- `FLEET_ACME_DIRECTORY` is for tests only and replaces the addresses of both services.
 
 ## Sending logs
 

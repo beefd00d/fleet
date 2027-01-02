@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.144.0 |
+| Version | 0.145.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -705,3 +705,7 @@ Choices made where the spec left room, with the reason. Newest last.
 | 848 | `fleet-restore-ssh` is not missed on a machine whose public SSH was never closed. If it was closed before, or the machine does not say it, the finding stays | The lockdown installs it, so the notice came on every Fleet host right after its installation |
 | 849 | The Fleet host gets the advice of a machine that Fleet manages, whatever its level says | Its level is `monitor`, because the installer sets it up. The page said that Fleet only monitors it, above a button that shows how to close SSH |
 | 850 | The reason for a missing count of errors is not shown when the errors were read after it | The tab said that no line had arrived in 24 hours, above a list of errors |
+| 860 | A certificate and its private key are one sealed file, and Fleet refuses to save a pair that does not belong together | Two files can end up from two different renewals. Dokploy and Traefik accept a wrong pair without a word, and every visitor then sees a certificate error |
+| 861 | The choice between Let's Encrypt and staging is a setting of Fleet, and not one of each certificate | It is for trying things out. A site with a certificate of staging is broken for its visitors, so a mix would only hide which ones are |
+| 862 | Fleet waits 3 minutes for Dokploy when it writes or removes a certificate, and never repeats the request by itself | Dokploy itself waits 2 minutes and 15 seconds for a machine that says nothing. It saves the certificate before it writes the files, so a second try would make a second one |
+| 863 | A new certificate queues one job for each machine, and not one job for all | A machine that is away must not hold up the others, and each has its own error and its own "Run again" |

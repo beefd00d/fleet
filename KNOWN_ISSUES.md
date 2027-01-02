@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.160.0 |
+| Version | 0.161.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:43 CST |
+| Last modified | 2027-01-02 10:06 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -413,3 +413,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 601 | "Last checked" on the **Checks** tab is the time of the first check in the list "As expected". If that is one of the hardware checks, which run on their own schedule, the time does not change after **Check now** | An old time, although the machine was just checked | None needed |
 | 602 | If a rule lets in SSH from a range that contains the one of the tailnet but not from everybody, such as `100.0.0.0/8`, the message about it is sent again each time Tailscale starts after it was stopped. `fleet-audit` names the range of the tailnet only while Tailscale runs | One repeated message each time | Use a smaller range in the rule |
 | 603 | After a lockdown that the machine undid, its copy for `fleet-restore-ssh` stays. If another change is undone later, the machine no longer has the record of the first undo, and Fleet takes the copy for that of a confirmed lockdown | One message that someone may have broken in, on a machine that was open all the time | Close public SSH |
+| 610 | Dokploy writes the private key of a certificate with mode 0644, so every user of that machine can read it. Seen with v0.32.1 | Fleet delivers no certificates yet. Once it does, a program that runs as an ordinary user outside containers can copy the key of a site | Give nobody an account on a machine with Dokploy who may not see the keys |
+| 611 | About 1 of 500 SSH keys that Dokploy makes cannot be read by Dokploy itself (11 of 5,000 tried with v0.32.1). Fleet has Dokploy make the key `Fleet` once, and does not test it | Every setup of a machine in Dokploy fails at its login, with "Cannot parse privateKey" in Dokploy's log | In Dokploy, delete the key `Fleet` and run the step again |
