@@ -824,6 +824,61 @@ describe('what the Overview says about a look from outside', () => {
   });
 });
 
+describe('a machine where Tailscale stops and starts', () => {
+  const tailnet = '100.64.0.0/10';
+  /** While Tailscale runs, its own rules refuse its range elsewhere, so a rule for everybody lets that in as well. */
+  const openings = (isRunning: boolean, sources: (string | null)[] = [null]): AuditAnswer => ({
+    status: 'known',
+    value: [...sources, ...(isRunning ? [tailnet] : [])].flatMap((source) => openTo(['ipv4'], [22, 5822], source)),
+  });
+  const values = () =>
+    checksOf().flatMap(({ key, differences }) =>
+      key === 'ssh_public_ports' ? differences.map(({ actual }) => actual) : [],
+    );
+
+  it.each([true, false])('is not told again that SSH is open, whichever came first: %s', (isRunning) => {
+    check({ openings: openings(isRunning) });
+    expect(bodies()).toHaveLength(1);
+    const [first] = values();
+    for (const isRunningNow of [!isRunning, isRunning, !isRunning]) {
+      check({ openings: openings(isRunningNow) });
+      expect(values()).toHaveLength(2);
+    }
+    expect(values()[0]).not.toBe(first);
+    expect(bodies()).toHaveLength(1);
+  });
+
+  it('stays accepted', () => {
+    check({ openings: openings(false) });
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    for (const isRunning of [true, false, true]) check({ openings: openings(isRunning) });
+    expect(open()).toEqual([]);
+    expect(bodies()).toEqual([]);
+  });
+
+  it('is told when SSH opens to everybody beside the tailnet, and when another port does', () => {
+    check({ reached: [], openings: openings(true, []) });
+    database.delete(notification).run();
+    check({ reached: [], openings: openings(true) });
+    expect(bodies()).toHaveLength(1);
+    const more = openTo(['ipv4'], [2222]);
+    check({ reached: [], openings: { status: 'known', value: [...openTo(['ipv4'], [22, 5822]), ...more] } });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain('2222');
+    expect(bodies()[1]).not.toContain('5822');
+  });
+
+  it('is told again after it was narrowed to some and opens to everybody', () => {
+    check({ openings: openings(true) });
+    check({ reached: [], openings: openings(true, ['203.0.113.0/24']) });
+    expect(bodies()).toHaveLength(1);
+    check({ openings: openings(true) });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain(breakIn);
+  });
+});
+
 describe('a machine that is open on purpose, and accepted', () => {
   beforeEach(() => {
     check();
@@ -931,6 +986,34 @@ describe('a lockdown that the machine undid by itself', () => {
     check(waiting);
     check({ prepare: afterArming({ last_run: undone }) });
     expect(history()).toBe('closed_before');
+  });
+
+  const opened = afterArming({ last_run: { ...undone, was_unconfirmed: false } });
+
+  it('is told once when somebody opened a confirmed one before any check saw it closed', () => {
+    check();
+    expect(bodies()[0]).toContain('Public SSH was never closed');
+    check({ prepare: opened });
+    expect(history()).toBe('closed_before');
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain('Public SSH is open: ports 22 and 5822 over IPv4');
+    expect(bodies()[1]).toContain(breakIn);
+    check({ prepare: opened });
+    expect(bodies()).toHaveLength(2);
+  });
+
+  it('is told too when a job of Fleet had begun it and did not see the end', () => {
+    check();
+    saveClosing(database, machineId);
+    check({ prepare: opened });
+    expect(bodies()).toHaveLength(2);
+    expect(bodies()[1]).toContain(breakIn);
+  });
+
+  it('is not told while the change is still waiting to be confirmed', () => {
+    check();
+    check({ prepare: afterArming({ armed: true, last_run: null }) });
+    expect(bodies()).toHaveLength(1);
   });
 
   it('is taken back by the job that saw the undo, unless a check came between', () => {

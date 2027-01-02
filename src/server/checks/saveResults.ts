@@ -169,7 +169,7 @@ export function saveResults(
     // Of a rule that holds everywhere, only what the last answer showed can be accepted. In a list the whole thing is in the value.
     const keepsItems = checkDefinitions[key].appliesFrom === 'reviewed' || !('sections' in subject.audit);
     saveResult(transaction, { key, machineId, previous, comparison, keepsItems, now: subject.now });
-    const news = listOpened(comparison.differences, before);
+    const news = listOpened(key, comparison.differences, before);
     opened.push(...news.map((entry) => ({ ...entry, key })));
     if (key === 'ssh_public_ports') {
       subject.isPort22Said = saysPort22({
