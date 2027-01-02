@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.52.0 |
+| Version | 0.53.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 17:31 CST |
+| Last modified | 2027-01-01 19:02 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -298,7 +298,7 @@ backups have neither the keys nor this line.
 
 ## A full disk
 
-Fleet can be read with no byte free, also after a restart of the machine. Nothing can be saved until there is space.
+Fleet can be read with no byte free, also after a restart of the machine, or when Fleet was stopped and is started again. Nothing can be saved until there is space.
 
 | | While the disk is full |
 |---|---|

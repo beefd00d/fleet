@@ -172,6 +172,7 @@ describe('another timezone', () => {
 
   it('moves no run, no billing period and no time on a machine, and starts no job', () => {
     setTime('2027-01-31T15:20:00Z');
+    keepSchedulesInUtc(database);
     addMissingSchedules(database);
     const machineId = addManaged('atlas');
     const automatic = { taskKey: 'automatic_updates', machineId, enabled: true, timing: cron('40 9 * * *') } as const;
