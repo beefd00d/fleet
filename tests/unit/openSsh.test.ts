@@ -213,6 +213,27 @@ describe('a machine whose public SSH was never closed', () => {
     expect(open()).toEqual([]);
   });
 
+  const rule = [{ family: 'ipv4', rule: '-A mine -j ACCEPT', source: null, ports: [22, 5822] }];
+  it.each<[string, State, State]>([
+    ['a look that got no answer', { openings: { status: 'known', value: rule } }, { reached: [] }],
+    ['one without an answer and an unread firewall', { openings: { status: 'unknown', reason: 'x' } }, { reached: [] }],
+    [
+      'a look that failed, where only 5822 was open',
+      { ports: [5822], openings: { status: 'unknown', reason: 'x' } },
+      { tried: [] },
+    ],
+  ])('is no news after %s, and stays accepted', (_, state, failed) => {
+    check(state);
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    for (let round = 0; round < 3; round += 1) {
+      check({ ...state, ...failed });
+      check(state);
+    }
+    expect(bodies()).toEqual([]);
+    expect(open()).toEqual([]);
+  });
+
   it('has no word of a break-in when a quick check is the first one, nor in the full check after it', () => {
     check({ keys: ['ssh_public_ports', 'firewall_on'] });
     check({
@@ -356,11 +377,27 @@ describe('a machine whose public SSH was closed and is open now', () => {
     const value = [{ family: 'ipv4', rule: '-A mine -j ACCEPT', source: null, ports: [22, 5822] }];
     const openings = { status: 'known', value };
     check({ reached: [], openings });
+    check({ reached: [], openings });
     database.delete(notification).run();
     // Nobody looked, which says nothing.
     check({ tried: [], openings });
     expect(bodies()).toEqual([]);
     check({ openings });
+    expectAlarm();
+  });
+
+  it('is told when the installer closed it again and it was opened before the next check', () => {
+    const marked = (confirmedAt: string): State => ({
+      isMarked: true,
+      prepare: (audit) =>
+        void Object.assign(valueOf<object>(audit, 'recovery.lockdown'), { confirmed_at: confirmedAt }),
+    });
+    check({ ...closed, ...marked('2026-12-30T13:00:00Z') });
+    check(marked('2026-12-30T13:00:00Z'));
+    database.delete(notification).run();
+    check(marked('2026-12-30T13:00:00Z'));
+    expect(bodies()).toEqual([]);
+    check(marked('2026-12-31T13:00:00Z'));
     expectAlarm();
   });
 

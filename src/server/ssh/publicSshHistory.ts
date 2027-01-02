@@ -25,6 +25,10 @@ const historySchema = z.object({
    * although a rule on the machine lets SSH in, such as behind the firewall of a provider.
    */
   closed: z.enum(['fully', 'from_outside']).nullable().default(null),
+  /** Checks in a row in which nothing answered from outside. One in which nobody looked does not count. */
+  silentChecks: z.number().default(0),
+  /** When the last lockdown was confirmed, as the machine says. */
+  lockedDownAt: z.string().nullable().default(null),
 });
 type SavedHistory = z.infer<typeof historySchema>;
 type SavedRow = SavedHistory & { fetchedAt: Date };
@@ -104,12 +108,18 @@ function isClosedByFirewall(audit: Subject['audit'], machine: Pick<Subject['mach
   return openings?.status === 'known' && !openings.value.some((opening) => isOpeningToInternet(opening, machine));
 }
 
-/** Until the lockdown, the SSH server listens on both ports. */
-function isLikeAfterLockdown(audit: Subject['audit']): boolean {
-  const listening = 'sections' in audit ? readAuditCheck(audit, 'ssh.listening') : null;
-  if (listening?.status !== 'known') return false;
+/** Until the lockdown, the SSH server listens on both ports. Where only 5822 was open, that it listens there alone is nothing new. */
+function isLikeAfterLockdown({ audit, machine }: PublicSshCheck, openPlaces: string[]): boolean {
+  if (!('sections' in audit)) return false;
+  const listening = readAuditCheck(audit, 'ssh.listening');
+  const openings = readAuditCheck(audit, 'firewall.ssh_openings');
+  if (listening.status !== 'known') return false;
+  // Such as at home, where a rule counts only with a known address.
+  if (openings.status === 'known' && openings.value.some((opening) => isOpeningToInternet(opening, machine)))
+    return false;
   const ports = listening.value.filter(({ scope }) => isReachable(scope)).map(({ port }) => port);
-  return ports.includes(fleetSshPort) && !ports.includes(defaultSshPort);
+  const wasPort22Open = openPlaces.length === 0 || openPlaces.some((place) => place.endsWith(` ${defaultSshPort}`));
+  return wasPort22Open && ports.includes(fleetSshPort) && !ports.includes(defaultSshPort);
 }
 
 /**
@@ -125,11 +135,15 @@ function listUntried(openPlaces: string[], { outside, publicAddresses }: PublicS
 /** What the machine says about its SSH server tells nothing about another port that leads to one, such as through a proxy. */
 const isOfOwnServer = (place: string) => [defaultSshPort, fleetSshPort].some((port) => place.endsWith(` ${port}`));
 
-/** With a rule on the machine that lets SSH in, each address has to be tried. */
+/** Each address was tried, no port answered, not even with a refusal, and the machine itself works. */
 const isSilentFromOutside = ({ audit, outside, publicAddresses }: PublicSshCheck) =>
   'sections' in audit &&
   publicAddresses.length > 0 &&
+  outside.answers.every(({ answer }) => answer === 'silent') &&
   publicAddresses.every(({ address }) => outside.answers.some((answer) => answer.address === address));
+
+/** One look that gets no answer can have failed by itself. */
+const silentChecksForClosed = 2;
 
 /**
  * Judges it again from a new check of `ssh_public_ports`, and saves it. `previous` is the result before this one. Only a check that saw SSH
@@ -151,31 +165,41 @@ export function updatePublicSshHistory(
   // At home the rules for IPv4 are left out, so without another address nothing was looked at.
   const isNothingToSee = machine.hosting === 'home' && publicAddresses.length === 0;
   const wasSeenOpen = saved?.history === 'never_closed' || Boolean(saved?.openPlaces.length);
-  const untried = listUntried(saved?.openPlaces ?? [], check);
+  const lockedDownAt = (lockdown?.locked_down ? lockdown.confirmed_at : null) ?? saved?.lockedDownAt ?? null;
+  const isLockedDownAgain = Boolean(saved?.lockedDownAt) && lockedDownAt !== saved?.lockedDownAt;
+  const openPlaces = saved?.openPlaces ?? [];
+  const untried = listUntried(openPlaces, check);
+  const silentBefore = saved?.silentChecks ?? 0;
+  const silentAfterLook = isSilentFromOutside(check) ? silentBefore + 1 : 0;
+  const silentChecks = outside.answers.length > 0 ? silentAfterLook : silentBefore;
   const isSeenClosed =
     !isOpen &&
     untried.every(isOfOwnServer) &&
     (isClosedByFirewall(audit, machine) ||
-      isLikeAfterLockdown(audit) ||
-      // One restart or a look at another address must not turn a machine that is open into one that was closed.
-      (outside.answers.length > 0 && (!wasSeenOpen || ('sections' in audit && untried.length === 0))));
+      isLikeAfterLockdown(check, openPlaces) ||
+      // A restart or a look at another address must not turn a machine that is open into one that was closed.
+      (wasSeenOpen ? untried.length === 0 && silentChecks >= silentChecksForClosed : outside.answers.length > 0));
   const isReopened =
     saved !== null &&
     isOpen &&
     (saved.closed === 'fully' ||
       (saved.closed === 'from_outside' && answered.length > 0) ||
       (saved.history !== 'closed_before' && Boolean(lockdown?.locked_down)) ||
+      isLockedDownAgain ||
       hasClosedItSince(database, id, saved.fetchedAt));
 
   const judgeClosed = (): SavedHistory['closed'] => {
     if (isSeenClosed) return 'fully';
     if (answered.length > 0 || isReopened) return null;
-    return isOpen && isSilentFromOutside(check) ? 'from_outside' : (saved?.closed ?? null);
+    return isOpen && silentChecks >= silentChecksForClosed ? 'from_outside' : (saved?.closed ?? null);
   };
   const closed = judgeClosed();
   const row = {
-    openPlaces: closed ? [] : [...new Set([...(saved?.openPlaces ?? []), ...answered])],
+    // After an answer, a place that was tried and did not answer is closed.
+    openPlaces: closed ? [] : answered.length > 0 ? [...new Set([...untried, ...answered])] : openPlaces,
     closed,
+    silentChecks,
+    lockedDownAt,
     fetchedAt: now,
   };
   const wasOpen = Boolean(previous && (readActual(previous).items.length > 0 || previous.differences?.length));

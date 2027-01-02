@@ -8,7 +8,6 @@ import { describeError } from '../../server/log';
 import { listCheckedMachines } from '../../server/machines/checkedMachines';
 import { readMainRoleCode } from '../../server/machines/mainRole';
 import { readCentralAudit } from '../../server/setup/centralFacts';
-import { readPublicSshHistory } from '../../server/ssh/publicSshHistory';
 import { defaultSshPort, fleetSshPort, isProxmoxNode, parseAudit, type Audit } from '../../shared';
 import { lookFromOutside } from '../checks/lookFromOutside';
 import { auditAlone, type MachineReading } from '../readMachine/auditAlone';
@@ -16,7 +15,7 @@ import type { MachineTask } from './task';
 
 const notChecked = 'Fleet no longer checks this machine';
 
-/** Whether public SSH is closed and the firewall is on. Reads only those two parts of the machine, and saves only those two checks. */
+/** Whether public SSH is closed and the firewall is on. Reads only the parts of the machine that say it, and saves only those two checks. */
 export const quickCheck: MachineTask = async (reading) => {
   const { database, settings, machineId, signal } = reading;
   const startedAt = new Date();
@@ -56,10 +55,8 @@ const isChecked = ({ database, machineId }: MachineReading) =>
   listCheckedMachines(database).some(({ id }) => id === machineId);
 
 /** The mark of a lockdown is in `recovery`. It says whether an open SSH is a change or an unfinished setup. */
-const listSections = ({ isNode, wasClosed }: { isNode: boolean; wasClosed: boolean }) => {
-  if (isNode) return ['ssh', 'firewall', 'proxmox'] as const;
-  return wasClosed ? (['ssh', 'firewall'] as const) : (['ssh', 'firewall', 'recovery'] as const);
-};
+const sectionsOfMachine = ['ssh', 'firewall', 'recovery'] as const;
+const sectionsOfNode = ['ssh', 'firewall', 'proxmox'] as const;
 
 async function askMachine(
   reading: MachineReading,
@@ -75,10 +72,9 @@ async function askMachine(
     return parsed ? { audit: parsed, seenAt } : unknownForm;
   }
   const isNode = isProxmoxNode(readMainRoleCode(reading.database, reading.machineId));
-  const wasClosed = readPublicSshHistory(reading.database, reading.machineId) === 'closed_before';
   const audits: Audit[] = [];
   // One after the other, because fleet-audit takes one section at a time.
-  for (const section of listSections({ isNode, wasClosed })) {
+  for (const section of isNode ? sectionsOfNode : sectionsOfMachine) {
     const answer = await auditAlone(reading, section);
     if ('problem' in answer) {
       // The checks need the others. Without this one Fleet takes public SSH for closed before.

@@ -163,13 +163,20 @@ describe('the first checks after an update from 0.3.0', () => {
   });
 
   it('leave unread what may still be so, and nothing else', () => {
-    const tell = (dedupeKey: string, kind: 'finding' | 'recovery') =>
+    const tell = (dedupeKey: string, kind: 'finding' | 'recovery', createdAt: Date) => {
       notify(database, { dedupeKey, kind, severity: null, machineId: null, title: dedupeKey, body: 'x' });
-    tell('monitor-down:lasting', 'finding');
-    tell('monitor-down:over', 'finding');
-    tell('monitor-up:over', 'recovery');
-    tell('restart:example', 'finding');
-    const outage = { key: 'lasting', machineId: null, startedAt: 0, monitorIds: [], incidentIds: [] };
+      database.update(notification).set({ createdAt }).where(eq(notification.dedupeKey, dedupeKey)).run();
+    };
+    const before = new Date('2026-12-29T10:00:00Z');
+    const after = new Date('2026-12-29T12:00:00Z');
+    tell('monitor-down:over', 'finding', before);
+    tell('monitor-up:over', 'recovery', after);
+    tell('monitor-down:lasting', 'finding', after);
+    tell('monitor-part:lasting', 'recovery', after);
+    tell('restart:example', 'finding', before);
+    const startedAt = new Date('2026-12-29T11:00:00Z').getTime();
+    // What is left of an outage that ended in part has another key.
+    const outage = { key: 'another', machineId: null, startedAt, monitorIds: [], incidentIds: [] };
     writeSavedSetting(database, 'uptime_announcements', [outage]);
     startPanel(database);
     const unread = readPanel(database).entries.filter(({ isRead }) => !isRead);
@@ -177,6 +184,7 @@ describe('the first checks after an update from 0.3.0', () => {
       'atlas: 2 critical findings',
       'atlas: a critical finding',
       'monitor-down:lasting',
+      'monitor-part:lasting',
       'restart:example',
     ]);
   });

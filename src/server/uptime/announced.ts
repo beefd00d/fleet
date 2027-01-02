@@ -19,6 +19,6 @@ export type Announcement = z.infer<typeof announcementSchema>;
 export const readAnnouncements = (database: Reader) =>
   readSavedSetting(database, announcementsKey, z.array(announcementSchema)) ?? [];
 
-/** Whether the outage that a message `monitor-down:<key>` was about still lasts. */
-export const isOutageAnnounced = (database: Reader, key: string) =>
-  readAnnouncements(database).some((announcement) => announcement.key === key);
+/** Whether an outage lasts that had begun by then. Its key cannot say it: what is left of one that ended in part gets another. */
+export const hasOutageFromBefore = (database: Reader, moment: Date) =>
+  readAnnouncements(database).some(({ startedAt }) => startedAt <= moment.getTime());
