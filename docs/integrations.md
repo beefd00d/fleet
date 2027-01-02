@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.50.0 |
+| Version | 0.51.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 04:44 CST |
+| Last modified | 2027-01-02 07:29 CST |
 
 | Service | Client |
 |---|---|
@@ -393,6 +393,8 @@ from the documentation, not proven.
   Tailscale address. If it holds 443, Docker cannot publish `0.0.0.0:443` ("address already in use"), so Traefik
   does not start and Dokploy's installer stops. In the other order Serve still answers other tailnet devices,
   but requests from the machine itself reach Traefik. **A Service opens no listener and does not collide.**
+- `tailscale serve status --json` answers `{}` without Serve (seen with 1.106.6). `fleet-audit` reads the ports from `TCP`, also below `Foreground`, which is
+  for a command that still runs in a terminal. `Services` is left out, because those have addresses of their own.
 - To take part as a Service host, a device must have a tag.
 - **Tailscale's install script stops on a Proxmox node without a subscription,** because `apt-get update` fails with 401 from
   `enterprise.proxmox.com`. By then the script has added its own source and apt has read it, so the join command for a node
