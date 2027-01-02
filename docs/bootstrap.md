@@ -250,8 +250,9 @@ The run is a systemd unit that is installed and enabled, not one from `systemd-r
 after a restart, and the `base` role often needs one. The unit does nothing unless `pending` exists.
 
 - **Dropped connection:** nothing happens to the run. The installer reconnects, or the same command attaches again.
-  During a lockdown it reconnects only over Tailscale, and says when the machine undoes the change. Once `fleet_rollback_minutes` have passed, `stop_if_undone` also tries the public address. That login confirms nothing:
-  it reads whether the undo ran, and then the installer ends at once. An open port alone is no proof, because the lockdown may not have come that far.
+  During a lockdown it reconnects only over Tailscale, and says when the machine undoes the change. Once `fleet_rollback_minutes` have passed, `find_ended_lockdown` also tries the public address, unless the target is an address on the tailnet.
+  That login confirms nothing, it reads how the run and the undo stand. If the undo ran, the installer ends at once. If the run failed, it prints the rest of the log, which has the reason.
+  An open port alone is no proof, because the lockdown may not have come that far.
 - **Restart asked for by `base`:** Ansible cannot restart the machine it runs on. The role writes
   `restart-requested` and ends the play, `run.sh` restarts, and the unit runs the whole playbook again at boot.
   This is why every role must be safe to run twice.

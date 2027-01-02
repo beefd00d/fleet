@@ -76,6 +76,7 @@ readonly REMOTE_SCRIPTS=$REMOTE_DIR/source/remote
 readonly ANSWERS_FILE=/etc/fleet/bootstrap.yml
 readonly CHANGE_ANSWER="Change it in $ANSWERS_FILE on the machine, then run the same command again"
 readonly PENDING_FILE=/var/lib/fleet/bootstrap/pending
+readonly RESULT_FILE=/var/lib/fleet/bootstrap/result
 readonly PLAYBOOK_FILE=/var/lib/fleet/bootstrap/playbook
 readonly LOCKDOWN_FACT=/etc/ansible/facts.d/fleet_lockdown.fact
 readonly CONSOLE_PASSWORD_FILE=/run/fleet/console-password
@@ -497,10 +498,12 @@ connect() {
 # After a restart or a dropped connection. Which login works depends on how far the run is: root until the
 # sshd role, the admin user from the user role on. So at most one of the two is refused.
 reconnect() {
-  local root_code admin_code started=$SECONDS
-  until has_passed "$RECONNECT_SECONDS" "$started"; do
+  local root_code admin_code started=$SECONDS limit=$RECONNECT_SECONDS
+  # A lockdown ends below, by its own times.
+  [ "$lockdown" = false ] || limit=$((limit + (undo_minutes + RESTART_MINUTES) * 60))
+  until has_passed "$limit" "$started"; do
     if [ "$lockdown" = true ]; then
-      if has_passed $((undo_minutes * 60)) "$started"; then stop_if_undone; fi
+      if has_passed $((undo_minutes * 60)) "$started" && find_ended_lockdown; then return; fi
       if has_passed $(((undo_minutes + RESTART_MINUTES) * 60)) "$started"; then lockdown_unconfirmed; fi
     fi
     admin_code=0 root_code=0
@@ -954,7 +957,7 @@ read_certificate_limit() {
     *"too many certificates"*"exact set of"*)
       certificate_limit="Let's Encrypt issues at most 5 certificates in 7 days for the same name, and this machine's name has used them up. To avoid the wait, give the machine another name in the Tailscale admin console and run this again" ;;
     *"too many certificates"*)
-      certificate_limit="Let's Encrypt issues at most 50 certificates in 7 days for all new names in a tailnet, and your tailnet has used them up. Another name for the machine does not help" ;;
+      certificate_limit="Let's Encrypt issues at most 50 certificates in 7 days for all new names in a tailnet, and your tailnet has used them up. Another name for the machine does not help, and every new machine in it counts" ;;
     *)
       certificate_limit="Let's Encrypt refuses more requests for now. This shows the reason: sudo journalctl -u tailscaled --since '-1 hour' | grep -i cert" ;;
   esac
@@ -972,7 +975,7 @@ check_web_app() {
       sleep $RECONNECT_PAUSE_SECONDS
     done
     if ! curl -fs -o /dev/null --max-time 10 $WEB_APP_ADDRESS; then echo stopped; exit; fi
-    refusal=\$(journalctl -q -u tailscaled --since '-1 hour' 2> /dev/null | grep -F '$tailnet_name' | grep -iE 'rateLimited|too many certificates' | tail -n 1)
+    refusal=\$(journalctl -q -u tailscaled --since '-1 hour' 2> /dev/null | grep -F '$tailnet_name' | grep -iE 'rateLimited|too many certificates|got cert' | tail -n 1 | grep -v 'got cert')
     if [ -n \"\$refusal\" ]; then printf 'limited %s\n' \"\$refusal\"; else echo unreachable; fi")
   case "$answer" in
     works) say "The web app answers at $address" ;;
@@ -1035,15 +1038,23 @@ read_undo_state() {
   status=$(remote_root "! command -v fleet-rollback > /dev/null || fleet-rollback status" < /dev/null) || { echo unknown; return; }
   case "$status" in *'"armed":true'*) echo armed ;; *) echo idle ;; esac
 }
-read_last_undo() { read_remote "cat /var/lib/fleet/rollback/last-run.json 2> /dev/null || echo"; }
+readonly LAST_UNDO_FILE=/var/lib/fleet/rollback/last-run.json
+read_last_undo() { read_remote "cat $LAST_UNDO_FILE 2> /dev/null || echo"; }
 is_marked_locked_down() { remote_root "grep -qs '\"locked_down\": true' $LOCKDOWN_FACT" < /dev/null; }
 
 lockdown_failed() {
   if [ "$(read_undo_state)" != idle ]; then
     die "lockdown failed and is not confirmed. The reason is above. The machine undoes the change by itself. This shows when: sudo fleet-rollback status"
   fi
-  case "$(read_last_undo)" in
+  explain_undo "$(read_last_undo)"
+}
+
+# explain_undo <what the machine saved about its last undo>
+explain_undo() {
+  case "$1" in
     "$last_undo") ;;
+    "")
+      die "lockdown did not happen. The reason is above. This run could not read whether the undo ran. This says whether SSH is open to the internet: sudo fleet-audit --ssh-now" ;;
     *'"result":"open"'*)
       die "lockdown did not happen. The reason is above. The undo ran, and SSH is open to the internet. This names the rule: sudo fleet-audit --ssh-now" ;;
     *'"ssh":"not known"'*)
@@ -1059,29 +1070,43 @@ lockdown_failed() {
 # clock_in <minutes>: first as on macOS, then as on Linux
 clock_in() { date -v "+$1M" +%H:%M 2> /dev/null || date -d "+$1 minutes" +%H:%M; }
 
+is_tailnet_address() { matches "$1" "$TAILNET_PATTERN" || [[ $1 == fd7a:115c:a1e0:* ]]; }
+
 explain_lockdown_wait() {
   say "-- Connection lost. The lockdown continues on the machine. Reconnecting over Tailscale"
   say "   If no login over Tailscale confirms the lockdown, the machine undoes it automatically, $undo_minutes minutes after it closed SSH or after its restart."
-  say "   That is usually before $(clock_in $((undo_minutes + RESTART_MINUTES))). From $(clock_in "$undo_minutes") on, this also checks on the public address whether it happened."
+  say "   That is usually before $(clock_in $((undo_minutes + RESTART_MINUTES)))."
+  is_tailnet_address "$target_host" || say "   From $(clock_in "$undo_minutes") on, this also checks over the public address whether it happened."
 }
 
-# Logs in over the public address, which is open again after the undo. That login confirms nothing, it only reads what happened.
+# Over the public address, which is open when the undo ran or nothing was closed. This login confirms nothing, it only reads.
+# Ends the installer when the undo ran. Succeeds when the run failed: its log, which follow_run then reads, has the reason.
 public_login_refused=false
-stop_if_undone() {
-  local code=0
-  [ "$target_host" != "$tailnet_address" ] && [ "$public_login_refused" = false ] || return 0
-  is_port_open "$target_host" "$fleet_ssh_port" || return 0
+find_ended_lockdown() {
+  local code=0 found run last
+  if is_tailnet_address "$target_host" || [ "$public_login_refused" = true ]; then return 1; fi
   try_login "$admin_user" "$target_host" "$fleet_ssh_port" key || code=$?
   # fail2ban counts refused logins.
   if [ "$code" -eq "$LOGIN_REFUSED" ]; then public_login_refused=true; fi
-  [ "$code" -eq "$LOGIN_WORKED" ] || return 0
+  [ "$code" -eq "$LOGIN_WORKED" ] || return 1
+  # Tailscale works again, for a name that leads there.
+  ! is_target_on_tailnet || return 1
+  # All of it in one answer, because the connection can break between two.
+  found=$(read_remote "run=running
+    [ -e $PENDING_FILE ] || run=\$(cat $RESULT_FILE)
+    case \$(fleet-rollback status) in *'\"armed\":true'*) undo=armed ;; *'\"armed\":false'*) undo=idle ;; *) undo=unknown ;; esac
+    echo \"\$run \$undo last:\$(cat $LAST_UNDO_FILE 2> /dev/null):end\"") || return 1
+  matches "$found" '^(running|success|failed) idle last:.*:end$' || return 1
+  run=${found%% *}
+  last=${found#*last:}
+  last=${last%:end}
+  [ "$run" != failed ] || return 0
   # SSH can also be open because the lockdown has not come that far.
-  [ "$(read_undo_state)" = idle ] || return 0
-  case "$(read_last_undo)" in "" | "$last_undo") return 0 ;; esac
+  if [ -z "$last" ] || [ "$last" = "$last_undo" ]; then return 1; fi
   run_started=false
   say ""
-  say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed and the machine undid the lockdown."
-  lockdown_failed
+  say "No login over Tailscale ($tailnet_address) confirmed the lockdown, so the machine undid it."
+  explain_undo "$last"
 }
 
 lockdown_unconfirmed() {
@@ -1090,7 +1115,7 @@ lockdown_unconfirmed() {
   say "This workstation could not log in over Tailscale ($tailnet_address), so nothing was confirmed."
   say "The machine undoes the change automatically within $undo_minutes minutes after it was made or after its restart. If it does not come back from the restart, that is at the latest $LONGEST_UNDO_MINUTES minutes after it was made, or as soon as it starts. Then log in as before:"
   say "  ssh -p $fleet_ssh_port $admin_user@$target_host"
-  if is_port_open "$target_host" "$fleet_ssh_port"; then say "It answers there again now."; fi
+  if is_port_open "$target_host" "$fleet_ssh_port"; then say "SSH answers there now."; fi
   die "lockdown is not confirmed"
 }
 

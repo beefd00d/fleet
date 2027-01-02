@@ -78,8 +78,8 @@ class Certificate(unittest.TestCase):
         self.assertIn("install.sh --lockdown app01.nyc", output)
 
     def test_any_other_reason_stops(self):
-        # The refusal for another name, such as that of a Service, says nothing about this one.
-        for log in ("", OF_THE_TAILNET.replace(HOST, "pulse.example.ts.net")):
+        # The refusal for another name, such as that of a Service, says nothing about this one. Nor does one before the certificate came.
+        for log in ("", f'{OF_THE_NAME}\ncert("{HOST}"): got cert', OF_THE_TAILNET.replace(HOST, "pulse.example.ts.net")):
             with self.subTest(log=log):
                 code, output = self.check(log)
                 self.assertEqual(code, 1)
