@@ -65,11 +65,22 @@ const isLong = (trouble: LogServerState['trouble']): trouble is NonNullable<LogS
   trouble.failures >= fewestFailures &&
   Date.parse(trouble.until) - Date.parse(trouble.since) >= unsteadyMilliseconds;
 
+/** After that, nobody knows whether it is still the same log server. */
+const longestGap = 24 * 60 * 60_000;
+
 /** A failure long after the one before begins a new trouble. One that the owner was told about goes on while nobody saw the server respond. */
-function followTrouble(before: LogServerState | null, hasFailed: boolean, { now, calm }: { now: Date; calm: number }) {
+function followTrouble(
+  before: ReturnType<typeof readLogServerState>,
+  hasFailed: boolean,
+  { now, calm }: { now: Date; calm: number },
+) {
   const trouble = before?.trouble ?? null;
   const isSame =
-    isWithin(calm, trouble?.until ?? null, now) || (hasFailed && before?.answersSince === null && isLong(trouble));
+    isWithin(calm, trouble?.until ?? null, now) ||
+    (hasFailed &&
+      before?.answersSince === null &&
+      now.getTime() - before.savedAt.getTime() < longestGap &&
+      isLong(trouble));
   const current = isSame ? trouble : null;
   if (!hasFailed) return current;
   return {
@@ -79,12 +90,15 @@ function followTrouble(before: LogServerState | null, hasFailed: boolean, { now,
   };
 }
 
+/** So long nothing may go wrong before a finding about a log server ends. */
+const findCalm = (database: Reader) => Math.max(unsteadyMilliseconds, 2 * findLongestPause(database));
+
 /** Saves for each server whether it answered, and what its store does. */
 const noteAnswers = (database: Database, looks: readonly ServerLook[], now: Date): FoundServer[] =>
   database.transaction(
     (transaction) => {
       const longestPause = findLongestPause(transaction);
-      const calm = Math.max(unsteadyMilliseconds, 2 * longestPause);
+      const calm = findCalm(transaction);
       const names = new Map(
         transaction
           .select({ id: machine.id, name: machine.name })
@@ -108,15 +122,12 @@ const noteAnswers = (database: Database, looks: readonly ServerLook[], now: Date
         const store = before?.store ?? null;
         const answersSince = hasFailed ? null : (isAskedOften && before.answersSince) || at;
         const trouble = followTrouble(before, hasFailed, { now, calm });
-        // Nothing waits any more then, or the lines of today have come too.
-        const isSteady =
-          !isWithin(silentMilliseconds, answersSince, now) &&
-          !isWithin(silentMilliseconds, store?.unableAt ?? null, now);
+        const isSameTrouble = before?.answersSince === null && before.trouble?.since === trouble?.since;
         const state: LogServerState = {
-          lastAnswerAt: hasFailed && before && (isAskedOften || isLong(trouble)) ? before.lastAnswerAt : at,
+          lastAnswerAt: hasFailed && before && (isAskedOften || isSameTrouble) ? before.lastAnswerAt : at,
           answersSince,
           trouble,
-          store: look.store ? judgeStore(look.store, store, { now, isSteady }) : store,
+          store: look.store ? judgeStore(look.store, store, { now, answersSince: answersSince ?? at }) : store,
         };
         // The owner can have deleted the machine and left its server in the list.
         if (hasMachine(transaction, machineId)) saveLogServerState(transaction, machineId, state);
@@ -134,6 +145,7 @@ interface Round {
   /** Those with a result about their own lines or their log server. */
   judgedBefore: ReadonlySet<string>;
   now: Date;
+  calm: number;
 }
 
 /** Why the silence of this machine says nothing, or null. */
@@ -161,18 +173,21 @@ function findServerExcuse({ look, name, state }: FoundServer, now: Date): string
   // It gets first what waited for it, so the newest lines come last.
   if (state.answersSince !== null && isWithin(silentMilliseconds, state.answersSince, now))
     return `The log server ${name} has responded only since ${formatMoment(new Date(state.answersSince))}. Fleet needs ${silentMinutes} minutes of responses to tell whether a machine is silent`;
-  return state.store && isWithin(silentMilliseconds, state.store.unableAt, now)
+  const isStoring =
+    !state.store || (state.store.storesSince && !isWithin(silentMilliseconds, state.store.storesSince, now));
+  return !isStoring
     ? `The log server ${name} does not store new lines, or has done so again for less than ${silentMinutes} minutes`
     : null;
 }
 
-function describeOwnServer({ look, state }: FoundServer, now: Date): OwnLogServer {
+function describeOwnServer({ look, state }: FoundServer, { now, calm }: Round): OwnLogServer {
   const { trouble } = state;
   return {
     silentSince: state.answersSince === null ? state.lastAnswerAt : null,
     unsteadySince: isLong(trouble) ? trouble.since : null,
     store: look.store && state.store,
-    wasUnableLately: isWithin(unsteadyMilliseconds, state.store?.unableAt ?? null, now),
+    wasRefusingLately: isWithin(calm, state.store?.refusedAt ?? null, now),
+    wasFullLately: isWithin(calm, state.store?.fullAt ?? null, now),
   };
 }
 
@@ -192,7 +207,7 @@ function lookAt(transaction: Transaction, machineId: string, round: Round): LogL
   );
   const linesAhead = counts.length > 0 ? Math.max(...counts) : null;
   const own = servers.find(({ look }) => look.server.machineId === machineId);
-  const ownServer = own ? describeOwnServer(own, now) : null;
+  const ownServer = own ? describeOwnServer(own, round) : null;
   const isSending =
     places.some(({ lastLineAt }) => lastLineAt !== null) ||
     Boolean(linesAhead) ||
@@ -258,6 +273,7 @@ export const findSilentMachines: FleetTask = async (database, settings, signal) 
     silentBefore,
     judgedBefore: new Set(results.map(({ machineId }) => machineId)),
     now,
+    calm: findCalm(database),
   };
   for (const machineId of machineIds) judge(database, settings, machineId, round);
   // Also when no server responded: the checks say so, and the log server's machine gets the finding.

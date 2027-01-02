@@ -11,8 +11,8 @@ const millisecondsPerDay = 24 * 60 * minute;
 const clockAllowance = 10 * minute;
 /** No version of the store that Fleet installed takes lines from later than this. */
 const mostDaysAhead = 3;
-/** More than the log servers keep. */
-const mostDaysBefore = 31;
+/** Lines do not wait on the machines for longer, and the log servers keep more, so old days that they delete do not change the number. */
+const mostDaysBefore = 7;
 
 /** VictoriaLogs keeps one part for each day in UTC. */
 const startOfDay = (moment: number) => Math.floor(moment / millisecondsPerDay) * millisecondsPerDay;
@@ -102,32 +102,32 @@ export async function readStore(
 
 /**
  * The store says nowhere that it refuses lines. But then it goes on receiving some, has none of today, and the older ones do not become more.
- * After an outage over midnight those become more, because the machines send first what waited. `isSteady` is false just after an outage.
+ * After an outage over midnight those become more, because the machines send first what waited. So that takes two looks. Until then it may
+ * refuse them, and is no witness. `answersSince` is that of the log server.
  */
 export function judgeStore(
   reading: StoreReading,
   before: LogStoreState | null,
-  { now, isSteady }: { now: Date; isSteady: boolean },
+  { now, answersSince }: { now: Date; answersSince: string },
 ): LogStoreState {
   const { receivedLines, hasLinesOfToday, olderLines, isReadOnly, hasLaterDays, linesAhead, discardedLines } = reading;
   // After a restart it counts from 0.
   const countedBefore = before && receivedLines >= before.receivedLines ? before.receivedLines : 0;
-  const isRefusing =
-    isSteady &&
-    !isReadOnly &&
-    before !== null &&
-    before.olderLines !== null &&
-    olderLines !== null &&
-    olderLines <= before.olderLines &&
-    receivedLines > countedBefore;
-  const since = before?.refusingSince ?? (isRefusing ? now.toISOString() : null);
-  const refusingSince = hasLinesOfToday ? null : since;
+  const mayRefuse = before !== null && hasLinesOfToday === false && receivedLines > countedBefore;
+  const isSteady = now.getTime() - Date.parse(answersSince) >= silentMinutes * minute;
+  const hasOnlyOld = before !== null && before.olderLines !== null && olderLines !== null;
+  const isRefusing = mayRefuse && isSteady && !isReadOnly && hasOnlyOld && olderLines <= (before.olderLines ?? 0);
+  const at = now.toISOString();
+  const refusingSince = hasLinesOfToday ? null : (before?.refusingSince ?? (isRefusing ? at : null));
+  const isStoring = !refusingSince && !isReadOnly && !mayRefuse;
   return {
     receivedLines,
     olderLines,
     refusingSince,
     isReadOnly,
-    unableAt: refusingSince || isReadOnly ? now.toISOString() : (before?.unableAt ?? null),
+    storesSince: isStoring ? (before ? (before.storesSince ?? at) : answersSince) : null,
+    refusedAt: refusingSince ? at : (before?.refusedAt ?? null),
+    fullAt: isReadOnly ? at : (before?.fullAt ?? null),
     hasLaterDays,
     linesAhead,
     discardedLines,

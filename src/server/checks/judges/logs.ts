@@ -68,7 +68,7 @@ function findOwnProblems({ silentSince, unsteadySince, store }: OwnLogServer, no
       id: refusingId,
       value: 'The log server on this machine discards new lines',
       severity: 'critical',
-      meaning: `Lines arrive, but it has stored none from today (UTC). Fleet noticed this ${formatMoment(new Date(store.refusingSince))}. The machines do not keep these lines, so they are lost unless the other log server has them. Restart it with "sudo systemctl restart fleet-log-store", then choose Install again in Settings > Integrations. The finding ends an hour after the log server stores lines again.`,
+      meaning: `Lines arrive, but it has stored none from today (UTC). Fleet noticed this ${formatMoment(new Date(store.refusingSince))}. The machines do not keep these lines, so they are lost unless the other log server has them. Restart it with "sudo systemctl restart fleet-log-store", then choose Install again in Settings > Integrations. The finding ends at least an hour after the log server stores lines again.`,
     });
   }
   if (store?.isReadOnly) {
@@ -78,7 +78,7 @@ function findOwnProblems({ silentSince, unsteadySince, store }: OwnLogServer, no
       value: 'The log server on this machine accepts no logs, because its disk is nearly full',
       severity: 'critical',
       meaning:
-        'The machines keep their lines until the space for them is used up. The log server does not free space by itself while the logs of the two newest days fill the disk. Free up some space on this machine, or give it a larger disk and choose Install again in Settings > Integrations. The finding ends an hour after there is enough space.',
+        'The machines keep their lines until the space for them is used up. The log server does not free space by itself while the logs of the two newest days fill the disk. Free up some space on this machine, or give it a larger disk and choose Install again in Settings > Integrations. The finding ends at least an hour after there is enough space.',
     });
   }
   if (store?.hasLaterDays) {
@@ -113,8 +113,8 @@ export const judgeLogSilence: Judge = ({ logs, now }) => {
     cannotTell: ({ id }) => {
       if (id === ownServerId) return ownServer?.silentSince != null;
       // A disk at the edge of being full would otherwise be news again and again.
-      if (id === refusingId || id === fullId)
-        return ownServer !== null && (!ownServer.store || ownServer.wasUnableLately);
+      if (id === refusingId) return ownServer !== null && (!ownServer.store || ownServer.wasRefusingLately);
+      if (id === fullId) return ownServer !== null && (!ownServer.store || ownServer.wasFullLately);
       if (id === laterDaysId) return ownServer !== null && ownServer.store === null;
       if (id === linesAheadId) return linesAhead === null;
       return isSilenceId(id) && (logs.notChecked !== null || unseen.has(id));

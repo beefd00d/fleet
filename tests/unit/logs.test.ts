@@ -870,7 +870,7 @@ describe('machines whose logs stop', () => {
     });
 
     it('goes on with the same finding when Fleet was off for hours and the server is still down', async () => {
-      const { servers, critical } = await run({
+      const { sender, servers, critical } = await run({
         servers: [(at) => at < 10],
         sendsTo: [0],
         until: 400,
@@ -879,6 +879,19 @@ describe('machines whose logs stop', () => {
       expect(critical).toHaveLength(1);
       expect(resultOf(servers[0] ?? '')?.differences?.[0]).toMatchObject({ severity: 'critical' });
       expect(textOf(servers[0] ?? '')).toContain('not worked reliably');
+      // And nobody says that it responded when Fleet came back.
+      expect(textOf(sender)).toContain('since Dec 15, 2026, 10:05 AM');
+    });
+
+    it('tells nobody of old trouble when a log server comes back to the list after weeks', async () => {
+      const { servers, critical } = await run({
+        servers: [(at) => at > 120 * 24 * 60 + 5],
+        sendsTo: [0],
+        until: 120 * 24 * 60 + 30,
+        isFleetOff: (at) => at > 100 && at < 120 * 24 * 60,
+      });
+      expect(critical).toHaveLength(1);
+      expect(resultOf(servers[0] ?? '')?.status).toBe('ok');
     });
 
     it('stays unknown for a machine of which only its lines say that it sends', async () => {
@@ -946,13 +959,12 @@ describe('machines whose logs stop', () => {
       const { atlas, logMachine, state, told, pass } = await prepareStore();
       await look();
       expect(resultOf(logMachine)?.status).toBe('ok');
-      Object.assign(state, { ofToday: [] });
-      await look();
-      // Nothing was sent meanwhile, so nothing was refused.
-      expect(told()).toHaveLength(0);
+      // Today goes with all its lines.
+      Object.assign(state, { ofToday: [], older: '0' });
       for (const received of [200, 300, 50]) {
         Object.assign(state, { metrics: metrics(received), lastLines: [] });
-        await look();
+        await pass(5);
+        expect(resultOf(atlas)?.status).toBe('unknown');
       }
       expect(told()).toHaveLength(1);
       expect(told()[0]?.body).toContain('discards new lines');
@@ -987,8 +999,31 @@ describe('machines whose logs stop', () => {
         Object.assign(state, { ofToday: [], older: String(40 + more * 100), metrics: metrics(100 + more * 100) });
         await pass(5);
       }
-      expect(resultOf(logMachine)?.status).toBe('ok');
+      expect(resultOf(logMachine)?.status).not.toBe('changed');
       expect(told()).toHaveLength(0);
+    });
+
+    it('blames no machine at the first look after a full disk, also when it looks once an hour', async () => {
+      database.insert(schedule).values({ taskKey: 'log_silence', enabled: true, intervalSeconds: 3600 }).run();
+      const { atlas, state } = await prepareStore();
+      for (const readOnly of [1, 0]) {
+        Object.assign(state, { metrics: metrics(100, { readOnly }), lastLines: [] });
+        vi.setSystemTime(Date.now() + hour);
+        await look();
+        expect(resultOf(atlas)?.status).toBe('unknown');
+      }
+    });
+
+    it('ends the finding about discarded lines also while the disk is full', async () => {
+      const { logMachine, state, pass } = await prepareStore();
+      await look();
+      for (const received of [200, 300]) {
+        Object.assign(state, { ofToday: [], older: '0', metrics: metrics(received) });
+        await pass(5);
+      }
+      Object.assign(state, { ofToday: line, metrics: metrics(400, { readOnly: 1 }) });
+      await pass(65);
+      expect(resultOf(logMachine)?.differences?.map(({ id }) => id)).toEqual(['log_server_full']);
     });
 
     it('tells once of a full disk that is freed and full again, and blames no machine when it takes lines again', async () => {

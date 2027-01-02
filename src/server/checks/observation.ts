@@ -121,8 +121,9 @@ export interface OwnLogServer {
   unsteadySince: string | null;
   /** Null when it did not say it this time. */
   store: LogStoreState | null;
-  /** In the last hour it could not store new lines at least once. */
-  wasUnableLately: boolean;
+  /** A short time ago it refused the lines of today, or its disk was too full. */
+  wasRefusingLately: boolean;
+  wasFullLately: boolean;
 }
 
 /** What the log servers say about the lines of a machine. */

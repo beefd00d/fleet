@@ -61,14 +61,17 @@ export type LogErrors = z.infer<typeof errorsSchema>;
 const storeStateSchema = z.object({
   /** Since it started. Only whether the number grows says something. */
   receivedLines: count,
-  /** How many lines from before today it has, asked only when it has none of today. More of them at the next look are lines that waited. */
+  /** How many lines from the days before today it has, asked only when it has none of today. More of them at the next look are lines that waited. */
   olderLines: count.nullable(),
   /** Since when it stores no line of today although lines arrive, or null. */
   refusingSince: moment.nullable(),
   /** Its disk is nearly full, so it takes nothing. The machines keep their lines. */
   isReadOnly: z.boolean(),
-  /** The last look at which it could not store new lines, or null. */
-  unableAt: moment.nullable(),
+  /** Since when it stores new lines at each look. Null while it does not, or may not. */
+  storesSince: moment.nullable(),
+  /** The last looks at which it refused the lines of today, and at which its disk was too full. */
+  refusedAt: moment.nullable(),
+  fullAt: moment.nullable(),
   /** It has lines from later than tomorrow, which could push out those of today. */
   hasLaterDays: z.boolean(),
   /** Stored lines with a time in the future. */
