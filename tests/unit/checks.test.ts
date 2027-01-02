@@ -959,6 +959,19 @@ describe('a machine that Fleet has set up', () => {
       expect(gone()).toHaveLength(8);
     });
 
+    it('finds a web rule that is gone, also when SSH is set to that port', () => {
+      const webRole = database.select().from(role).where(eq(role.code, 'app')).get();
+      database.update(machine).set({ primaryRoleId: webRole?.id }).run();
+      addRule(rule('443', 'fleet'));
+      check();
+      acceptAll();
+      takeRules(({ to_port }) => to_port === '443', /--dport 443 -j ACCEPT/);
+      set('ssh.settings', { ...valueOf<object>('ssh.settings'), port: [443] });
+      mark(true);
+      check();
+      expect(gone().some(({ expected }) => expected?.includes('allow in tcp to anywhere port 443 '))).toBe(true);
+    });
+
     it('still finds every other rule that is gone or new', () => {
       closeSsh();
       takeRules((entry) => entry.interface_in !== null, /-i tailscale0/);

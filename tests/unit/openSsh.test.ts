@@ -907,17 +907,17 @@ it('says who can reach SSH, with every source and its rule', () => {
     status: 'known',
     value: sources.map((source) => ({ family: 'ipv4', rule: `-A mine ${source}`, source, ports: [5822] })),
   });
-  check({ reached: [], openings: rules('9.9.9.9/32') });
+  check({ reached: [], openings: rules('203.0.113.9/32') });
   expect(meanings()).toEqual([
-    expect.stringMatching(/^Whoever connects from 9\.9\.9\.9\/32 can try to log in there\. .*9\.9\.9\.9/),
+    expect.stringMatching(/^Whoever connects from 203\.0\.113\.9\/32 can try to log in there\. .*203\.0\.113\.9/),
   ]);
-  check({ reached: [], openings: rules('9.9.9.9/32', '198.51.100.0/24') });
+  check({ reached: [], openings: rules('203.0.113.9/32', '198.51.100.0/24') });
   expect(meanings()).toEqual([
     expect.stringMatching(
-      /^Whoever connects from 9\.9\.9\.9\/32 and 198\.51\.100\.0\/24 can .*mine 9\.9\.9\.9\/32\. .*mine 198\.51/,
+      /^Whoever connects from 203\.0\.113\.9\/32 and 198\.51\.100\.0\/24 can .*mine 203\.0\.113\.9\/32\. .*mine 198\.51/,
     ),
   ]);
-  check({ reached: [], openings: rules('9.9.9.9/32', null) });
+  check({ reached: [], openings: rules('203.0.113.9/32', null) });
   expect(meanings()).toEqual([expect.stringMatching(/^Anyone on the internet can try .*mine null\.$/)]);
   const many = Array.from({ length: 7 }, (_, number) => `198.51.100.${number}/32`);
   check({ reached: [], openings: rules(...many) });

@@ -1451,7 +1451,7 @@ program, `bootstrap/roles/benchmark/files/fleet-benchmark`: see "Role: benchmark
    A run of the schedule whose turn did not come is queued for the next night (`queueNextNight`). A repetition that waits while the schedule comes takes its place, so it then measures the network too.
    Its parameters have `benchmark`: who asked, and until when it may wait. That is the end of the window, or 3 hours. **Benchmark now** takes over a job that waits.
 2. **`begin`** judges everything again in one transaction: the machine (`findBenchmarkProblem`), open findings about disks, RAID or a filesystem that went read-only, and whether another benchmark runs. Then it adds the row of `benchmark_run` without a `status`.
-   While it runs, other jobs of the machine are refused, except closing public SSH, which waits in the queue and runs next (`findBusyProblem`).
+   While it runs, other jobs of the machine are refused, except closing public SSH, which waits in the queue (`findBusyProblem`). Only a restart whose window is open can come before it.
    **That row is the lock for all of Fleet** (`findRunUnderWay`). While another has it, the job goes back to the queue and holds up no other job, also not on its own machine (`isWaitingBenchmark`).
 3. **`prepare`** asks the machine what is in the way (updates, backups, a RAID array or pool that is rebuilt, space, load), and runs the role when `fio`, `iperf3` or `openssl` is missing. With an obstacle the run is saved as `skipped` with the reason.
 4. **The program runs in a transient unit** of systemd, `fleet-benchmark.service`, and looks for the same obstacles itself right before it begins. The worker reads its progress every 5 seconds.

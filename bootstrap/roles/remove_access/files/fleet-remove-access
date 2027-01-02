@@ -637,7 +637,7 @@ class Container(Ballast):
             notes.append(
                 f"Its image is not known to be Traefik, so Fleet does not take it for Dokploy's proxy. If it is, the websites behind it stop. "
                 f"Dokploy's own proxy cannot start while this container has its name. Rename it with: docker rename {PROXY} {PROXY}-old. "
-                'Then press "Prepare it again" on the machine\'s page in Fleet'
+                "Then press the button under Dokploy on the machine's page in Fleet"
             )
         return changes, notes, {"id": details["Id"], "policy": policy_text, "was_running": is_running}
 

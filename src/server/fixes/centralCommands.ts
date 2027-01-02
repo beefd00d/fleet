@@ -117,8 +117,8 @@ export function describeCentralFix(
     );
     return {
       reason:
-        `${reason}. If the first command shows an image of traefik, this is Dokploy's own proxy: stop here, and press "This is expected". ` +
-        "Otherwise, run the others. Then run the installer again on your workstation, which starts Dokploy's own proxy",
+        `${reason}. If the first command shows exactly traefik with a version, such as traefik:v3, this is Dokploy's own proxy: stop here, and press "This is expected". ` +
+        "If it shows anything else, also a name that only ends in traefik, run the others. Then run the installer again on your workstation, which starts Dokploy's own proxy",
       commands,
     };
   }

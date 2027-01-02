@@ -111,7 +111,8 @@ function listLockdownOfInstaller(transaction: Transaction, subject: Subject): Ow
     (open ?? [])
       .filter((rule) => !stays.has(itemOfRule(rule).value))
       .flatMap((rule) => [rule, ...(sshPort ? [{ ...rule, to_port: String(sshPort) }] : [])])
-      .map((rule) => itemOfRule(rule).value),
+      .map((rule) => itemOfRule(rule).value)
+      .filter((value) => !stays.has(value)),
   );
   return [{ key: 'firewall_rules', origin: 'fleet', startedAt: now, values: new Set(), takesOnly }];
 }

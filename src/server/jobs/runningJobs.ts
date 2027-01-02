@@ -46,7 +46,7 @@ export const hasJobAhead = (database: Reader, machineId: string) => findJobAhead
 
 /**
  * Why no job of this type can be added for the machine now, or null. Closing public SSH is never turned away because of a benchmark: it waits
- * in the queue, and runs next. Two jobs never run on one machine at once.
+ * in the queue. Two jobs never run on one machine at once.
  */
 export function findBusyProblem(database: Reader, machineId: string, type?: JobType): string | null {
   const ahead = findJobAhead(

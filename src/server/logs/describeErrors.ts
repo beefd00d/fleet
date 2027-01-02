@@ -56,8 +56,7 @@ export function describeErrors(database: Reader, machineId: string, now = new Da
   const rules = listIgnoreRules(database, machineId);
   const errors = readLogErrors(database, machineId, now);
   // The first lines can arrive after the last count, and then the list of errors knows better why there is no count.
-  const isOver = (at: Date | null | undefined) =>
-    !counts && errors !== null && Boolean(at) && errors.savedAt > (at ?? now);
+  const isOver = (at: Date | null | undefined) => (!counts && errors !== null && at ? errors.savedAt > at : false);
   const pollProblem = readPollProblem(database);
   const lastJob = readLastJob(database, machineId);
   return {
