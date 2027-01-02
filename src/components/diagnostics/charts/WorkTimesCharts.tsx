@@ -1,5 +1,5 @@
 import { Card, Typography } from 'antd';
-import { type DiagnosticView, type TypicalRun, type WorkTimes } from '../../../shared';
+import { taskDefinitions, type DiagnosticView, type TypicalRun, type WorkTimes } from '../../../shared';
 import { makeDurationScale, makeLogarithmicScale } from '../../common/chartScale';
 import { approximately, formatDuration } from '../diagnosticsText';
 import { countOf, failedFill, kindLabels, LegendEntry } from './chartParts';
@@ -38,7 +38,7 @@ export function WorkTimesCharts({ times, chosen, onChoose }: WorkTimesChartsProp
             .map(({ title, runs }) => `${title} (${countOf(runs, 'run')})`)
             .join(', ')}.`}
         {pollsCountedSince &&
-          ` Tasks that run as often as every 30 seconds, such as Read Pulse, are counted since ${pollsCountedSince}.`}
+          ` Frequent polls, such as ${taskDefinitions.pulse_read.title} and ${taskDefinitions.tailscale_read.title}, are counted since ${pollsCountedSince}.`}
       </Typography.Paragraph>
     </Card>
   );

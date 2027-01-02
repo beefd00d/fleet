@@ -116,8 +116,9 @@ export interface PollPoints {
   axis: TimeAxis;
   /** Without the parts in which it did not run. The oldest first. */
   parts: {
-    /** The middle of the part. */
-    at: number;
+    /** Cut off at the edges of the period. */
+    begin: number;
+    end: number;
     /** When the part begins. */
     text: string;
     runs: number;

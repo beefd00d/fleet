@@ -195,7 +195,10 @@ async function runTask(database: Database, settings: WorkerSettings, due: DueTas
     );
     pollProblems.delete(taskKey);
     if (!isPoll(taskKey))
-      writeLog('info', 'A scheduled task finished', { ...details, ...(outcome && { skipped: outcome.skipped }) });
+      writeLog('info', 'A scheduled task finished', {
+        ...details,
+        ...(outcome && 'skipped' in outcome && { skipped: outcome.skipped }),
+      });
   } catch (error) {
     const problem = describeError(error);
     if (isPoll(taskKey) && pollProblems.get(taskKey) === problem) return;

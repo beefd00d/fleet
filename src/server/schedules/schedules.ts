@@ -171,8 +171,14 @@ export interface TaskSkip {
   /** Why it did not do its work this time, for the owner. */
   skipped: string;
 }
+/** It had nothing to do, because its service is not set up. That is no problem to show, but no run to measure either. */
+export interface TaskNotSetUp {
+  isNotSetUp: true;
+}
 /** Nothing when the task did its work. */
-export type TaskOutcome = TaskSkip | void;
+export type TaskOutcome = TaskSkip | TaskNotSetUp | void;
+
+const findSkip = (outcome: TaskOutcome) => (outcome && 'skipped' in outcome ? outcome.skipped : null);
 
 /** A task that changes something on the machine is never repeated by itself. */
 const onlyLooks = (taskKey: TaskKey) => taskKey === 'full_check' || taskKey === 'quick_check';
@@ -219,7 +225,8 @@ export async function runScheduledTask(
       );
     try {
       const outcome = await task();
-      await finish(outcome ? { problem: outcome.skipped } : { lastSuccessAt: startedAt, problem: null });
+      const problem = findSkip(outcome);
+      await finish(problem !== null ? { problem } : { lastSuccessAt: startedAt, problem: null });
       return outcome;
     } catch (error) {
       await finish({ problem: describeError(error) });
@@ -257,7 +264,8 @@ export async function runScheduledTask(
     }
     throw error;
   }
-  await finish(outcome ? { result: 'skipped', skipReason: outcome.skipped } : { result: 'succeeded' });
+  const skipReason = findSkip(outcome);
+  await finish(skipReason !== null ? { result: 'skipped', skipReason } : { result: 'succeeded' });
   return outcome;
 }
 

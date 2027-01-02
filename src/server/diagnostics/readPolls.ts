@@ -1,4 +1,4 @@
-import { and, asc, eq, gte, inArray, max, sql, sum } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, lte, max, sql, sum } from 'drizzle-orm';
 import {
   diagnosticPeriods,
   fleetTaskKeys,
@@ -32,10 +32,11 @@ interface PollSums {
   lastState: PollState;
 }
 
-/** The hours that began within the period. What an older or newer version left has no title. */
+/** The hours that began within the period, and none from a clock that was ahead. What an older or newer version left has no title. */
 const isOfPeriod = (period: DiagnosticPeriod, now: number) =>
   and(
     gte(pollHour.hour, new Date(now - diagnosticPeriods[period] * dayMilliseconds)),
+    lte(pollHour.hour, new Date(now)),
     inArray(pollHour.taskKey, fleetTaskKeys.filter(isPoll)),
   );
 
@@ -127,7 +128,8 @@ export function readPollPoints(database: Database, { period, work }: PollPointsR
       );
       const failed = add(({ failedRuns }) => failedRuns);
       return {
-        at: Math.min(Math.max(begin + part / 2, axis.since), axis.until),
+        begin: Math.max(begin, axis.since),
+        end: Math.min(begin + part, axis.until),
         text: formatMoment(new Date(begin)),
         runs: add(({ runs }) => runs),
         failed,

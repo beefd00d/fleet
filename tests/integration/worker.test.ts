@@ -3,7 +3,16 @@ import { join } from 'node:path';
 import { eq } from 'drizzle-orm';
 import { describe, expect, it, vi } from 'vitest';
 import { openDatabase } from '../../src/server/database/connection';
-import { fleetKey, job, jobStep, schedule, scheduleRun, setting } from '../../src/server/database/schema';
+import {
+  fleetKey,
+  integrationState,
+  job,
+  jobStep,
+  pollHour,
+  schedule,
+  scheduleRun,
+  setting,
+} from '../../src/server/database/schema';
 import { queuedLoginsDirectoryIn } from '../../src/server/settings';
 import { saveTimezone } from '../../src/server/timezone';
 import { startFleet, startProcess } from '../startFleet';
@@ -32,6 +41,23 @@ it('converts the schedules of an older Fleet before the first page, once', async
 }, 40_000);
 
 describe('the worker', () => {
+  it('saves how long its polls took when it stops', async () => {
+    const fleet = await startFleet();
+    try {
+      const database = openDatabase(join(fleet.dataDirectory, 'fleet.sqlite'));
+      const worker = await startWorker(fleet.dataDirectory);
+      const listPolls = () => database.select().from(integrationState).all();
+      await vi.waitFor(() => expect(listPolls().length).toBeGreaterThan(3), { timeout: 20_000 });
+      expect(database.select().from(pollHour).all()).toEqual([]);
+      expect(await worker.stop()).toBe(0);
+      const hours = database.select().from(pollHour).all();
+      expect(new Set(hours.map(({ taskKey }) => taskKey)).size).toBe(listPolls().length);
+      database.$client.close();
+    } finally {
+      expect(await fleet.stop()).toBe(0);
+    }
+  }, 40_000);
+
   it('makes its keys, takes no job it does not know, and stops cleanly', async () => {
     const fleet = await startFleet();
     try {

@@ -23,18 +23,25 @@ export function PollChart({ request }: { request: PollPointsRequest }) {
 const slowestOf = ({ slowestSucceeded, slowestFailed }: PollPoints['parts'][number]) =>
   Math.max(slowestSucceeded ?? 0, slowestFailed ?? 0);
 
-function PartsChart({ data: { axis, partMilliseconds }, parts }: { data: PollPoints; parts: PollPoints['parts'] }) {
+const middleOf = ({ begin, end }: PollPoints['parts'][number]) => (begin + end) / 2;
+
+function PartsChart({
+  data: { axis, partMilliseconds, parts: all },
+  parts,
+}: {
+  data: PollPoints;
+  parts: PollPoints['parts'];
+}) {
   const slowest = parts.reduce((best, part) => (slowestOf(part) > slowestOf(best) ? part : best));
   const failed = parts.reduce((total, part) => total + part.failed, 0);
-  const runs = parts.reduce((total, part) => total + part.runs, 0);
+  // As in the table, also those without a time.
+  const runs = all.reduce((total, part) => total + part.runs, 0);
   const scale = makeDurationScale(slowestOf(slowest));
   const partText = formatDuration(partMilliseconds);
   // A short line for each part, so that nothing is drawn where nothing ran.
-  const medians = parts.flatMap(({ at, median }) => {
+  const medians = parts.flatMap(({ begin, end, median }) => {
     if (median === null) return [];
-    const [from, to] = [at - partMilliseconds / 2, at + partMilliseconds / 2].map((moment) =>
-      (Math.min(1, Math.max(0, placeTime(axis, moment))) * drawingWidth).toFixed(1),
-    );
+    const [from, to] = [begin, end].map((moment) => (placeTime(axis, moment) * drawingWidth).toFixed(1));
     return [`M${from},${((1 - median / scale.top) * drawingHeight).toFixed(1)} H${to}`];
   });
   return (
@@ -42,7 +49,7 @@ function PartsChart({ data: { axis, partMilliseconds }, parts }: { data: PollPoi
       title="Duration over time"
       summary={`${countOf(runs, 'run')}, ${failed} failed. Slowest: ${formatDuration(slowestOf(slowest))} within ${partText} from ${slowest.text}`}
       axis={axis}
-      moments={parts.map(({ at }) => at)}
+      moments={parts.map(middleOf)}
       describe={(index) => {
         const part = parts[index];
         if (!part) return { title: '', lines: [] };
@@ -68,19 +75,22 @@ function PartsChart({ data: { axis, partMilliseconds }, parts }: { data: PollPoi
               vectorEffect="non-scaling-stroke"
             />
           ),
-          marks: parts.flatMap(({ at, slowestSucceeded, slowestFailed }) =>
+          marks: parts.flatMap((part) =>
             (
               [
-                [slowestSucceeded, succeededMark],
-                [slowestFailed, `${failedMark} z-1`],
+                [part.slowestSucceeded, succeededMark],
+                [part.slowestFailed, `${failedMark} z-1`],
               ] as const
             ).map(
               ([duration, look]) =>
                 duration !== null && (
                   <span
-                    key={`${at} ${look}`}
+                    key={`${part.begin} ${look}`}
                     className={`absolute -translate-x-1/2 translate-y-1/2 ${look}`}
-                    style={{ left: `${placeTime(axis, at) * 100}%`, bottom: `${(duration / scale.top) * 100}%` }}
+                    style={{
+                      left: `${placeTime(axis, middleOf(part)) * 100}%`,
+                      bottom: `${(duration / scale.top) * 100}%`,
+                    }}
                   />
                 ),
             ),

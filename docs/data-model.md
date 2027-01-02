@@ -561,7 +561,7 @@ the code. The only exception was the one conversion to UTC: see `schedules_in_ut
 | `task_key`, `hour` | The poll, and when the hour begins in UTC. One row for both. A run is in the hour in which it started |
 | `runs` | All of them. Those that were skipped or interrupted are only in this number |
 | `succeeded_runs`, `failed_runs`, `succeeded_time`, `failed_time`, `slowest_succeeded`, `slowest_failed` | Exact, in milliseconds. Zero without such a run |
-| `succeeded_buckets`, `failed_buckets` | How many runs took about as long, such as `{"33":118,"34":2}`, by the number of `bucketOf` in `durationBuckets.ts`. **Changing the width of a bucket makes the saved ones wrong** |
+| `succeeded_buckets`, `failed_buckets` | How many runs took about as long, such as `{"66":118,"67":2}`, by the number of `bucketOf` in `durationBuckets.ts`. **Changing the width of a bucket makes the saved ones wrong** |
 | `last_at`, `last_state` | When the last run started, and how it ended |
 
 ## Checks and notifications

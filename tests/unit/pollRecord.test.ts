@@ -8,7 +8,7 @@ import { readRunningAtOnce } from '../../src/server/diagnostics/readRunningAtOnc
 import { describeSpread } from '../../src/server/diagnostics/spread';
 import { readWorkTimes } from '../../src/server/diagnostics/readWorkTimes';
 import { describePollRun, savePollHours } from '../../src/server/schedules/pollHours';
-import { removeOldRuns, requestTask } from '../../src/server/schedules/schedules';
+import { removeOldRuns, requestTask, type TaskOutcome } from '../../src/server/schedules/schedules';
 import { parseWorkerSettings } from '../../src/server/settings';
 import type { DurationBuckets, PollState, TaskKey } from '../../src/shared';
 import { measurePoll, savePollRecord } from '../../src/worker/pollRecord';
@@ -40,7 +40,14 @@ describe('the buckets of durations', () => {
     return buckets;
   };
 
-  it('give a median and 95% that are at most 9% off, and never more than the slowest', () => {
+  it('stand for every duration with at most 9% difference, and mostly 5%', () => {
+    for (let duration = 1; duration < 3_000_000; duration += Math.ceil(duration / 500)) {
+      const near = describeBuckets(countAll([duration]), Infinity)?.median ?? 0;
+      expect(Math.abs(near - duration) / duration).toBeLessThanOrEqual(duration < 100 ? 0.09 : 0.05);
+    }
+  });
+
+  it('give nearly the median and 95% that were measured, and never more than the slowest', () => {
     let seed = 7;
     const random = () => (seed = (seed * 48271) % 2147483647) / 2147483647;
     for (const longest of [20, 400, 9000, 3_600_000]) {
@@ -48,9 +55,8 @@ describe('the buckets of durations', () => {
       const exact = describeSpread(durations);
       const near = describeBuckets(countAll(durations), Math.max(...durations));
       if (!exact || !near) throw new Error('No durations');
-      // A millisecond is the smallest step.
-      expect(Math.abs(near.median - exact.median)).toBeLessThanOrEqual(Math.max(0.5, exact.median * 0.091 + 0.5));
-      expect(Math.abs(near.percentile95 - exact.percentile95)).toBeLessThanOrEqual(exact.percentile95 * 0.091 + 0.5);
+      expect(Math.abs(near.median - exact.median)).toBeLessThanOrEqual(exact.median * 0.09);
+      expect(Math.abs(near.percentile95 - exact.percentile95)).toBeLessThanOrEqual(exact.percentile95 * 0.09);
       expect(near.slowest).toBe(exact.slowest);
       expect(near.percentile95).toBeLessThanOrEqual(near.slowest);
     }
@@ -84,7 +90,7 @@ describe('the record of the polls', () => {
     ).catch(() => undefined);
   };
   interface PollOptions {
-    end: () => { skipped: string } | undefined;
+    end: () => TaskOutcome;
     taskKey: TaskKey;
     stop: AbortSignal;
   }
@@ -160,14 +166,17 @@ describe('the record of the polls', () => {
 
   it('is written for what the worker runs, and the run itself writes nothing into it', async () => {
     const settings = parseWorkerSettings({ FLEET_DATA_DIRECTORY: createTemporaryDirectory() });
-    requestTask(database, { taskKey: 'pulse_read', machineId: null, actor: 'test' });
+    for (const taskKey of ['pulse_read', 'heartbeat_send', 'notifications_send'] as const)
+      requestTask(database, { taskKey, machineId: null, actor: 'test' });
     const besideLoop: RunningTasks = new Map();
     await runDueTasks(database, settings, { signal, besideLoop });
     await Promise.all(besideLoop.values());
     expect(database.select().from(integrationState).all()).not.toEqual([]);
     expect(hoursOf()).toEqual([]);
     savePollRecord(database);
-    expect(hoursOf().find(({ taskKey }) => taskKey === 'pulse_read')).toMatchObject({ runs: 1, lastState: 'skipped' });
+    // None of these services is set up.
+    for (const taskKey of ['pulse_read', 'heartbeat_send', 'notifications_send'])
+      expect(hoursOf().find((one) => one.taskKey === taskKey)).toMatchObject({ runs: 1, lastState: 'skipped' });
     expect(
       database
         .select()
@@ -255,13 +264,24 @@ describe('polls on the page', () => {
     const ofDay = readPollPoints(database, { period: 'day', work: 'pulse_read' }, now);
     expect(ofDay.partMilliseconds).toBe(hour);
     expect(ofDay.parts).toMatchObject([
-      { at: noon - 1.5 * hour, runs: 1, failed: 0, slowestSucceeded: 300, slowestFailed: null },
-      { at: noon - 0.5 * hour, runs: 2, failed: 1, slowestSucceeded: 100, slowestFailed: 700 },
+      { begin: noon - 2 * hour, end: noon - hour, runs: 1, failed: 0, slowestSucceeded: 300, slowestFailed: null },
+      { begin: noon - hour, end: noon, runs: 2, failed: 1, slowestSucceeded: 100, slowestFailed: 700 },
     ]);
     const ofMonth = readPollPoints(database, { period: 'month', work: 'pulse_read' }, now);
     expect(ofMonth.partMilliseconds).toBe(2 * hour);
     expect(ofMonth.parts.map(({ runs }) => runs)).toEqual([1, 3]);
     expect(readPollPoints(database, { period: 'month', work: 'quick_check' }, now).parts).toEqual([]);
+  });
+
+  it('end their last hour now, and leave out hours that lie ahead after the clock was set back', () => {
+    const now = noon + 6 * minute;
+    vi.useFakeTimers({ toFake: ['Date'], now });
+    add({ now, ago: -5 * hour, state: 'failed' });
+    add({ now, ago: minute });
+    expect(readPollPoints(database, { period: 'day', work: 'pulse_read' }, now).parts).toMatchObject([
+      { begin: noon, end: now, runs: 1, failed: 0 },
+    ]);
+    expect(readDiagnostics(database, week)).toMatchObject([{ runs: 1, failed: 0, lastState: 'succeeded' }]);
   });
 
   it('say since when they are counted, unless that was in all of the period', () => {

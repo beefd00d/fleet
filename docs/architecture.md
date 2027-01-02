@@ -1203,9 +1203,12 @@ Before that index, the same table took 620 ms for 90 days. While another period 
 - **A poll waits for no write of its own.** Measured with a poll that does nothing: 0.19 ms before and 0.20 ms with the record, of which the record itself is 0.002 ms. One saving for all seven polls takes 1.4 ms, once a minute.
 - **A crash loses at most the last minute,** and a stop in good order nothing. What could not be saved, such as on a full disk, stays in memory for the next minute.
 - **Nothing counts twice.** All seven rows are saved or none, and no poll can end between the saving and the forgetting, because both are synchronous.
+- **The time of a poll includes a stall of Fleet,** because all of the worker shares one thread. While another process locked the database for 5 seconds, a poll of 50 ms was recorded with 5 s. So a single slow run says little, and the median more.
+- A poll whose service is not set up counts as a run without a time. A task says so with `skipped`, or with `isNotSetUp` when that is no problem to show.
+- After the clock was set back, hours that lie ahead are left out until they have come.
 - A run belongs to the hour in UTC in which it **started**, also when it ends in the next.
 
-**The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), four for each doubling, so each is 19% wide. Its middle stands for all in it, so a median or 95% is at most 9% off, for any duration. The sums, the numbers of runs and the slowest run are exact.
+**The durations are counted in buckets** (`src/server/diagnostics/durationBuckets.ts`), eight for each doubling, so each is 9% wide. Its middle stands for all in it, so a median or 95% is about 4% off, and at most 9% for a few milliseconds, which are rounded. The sums, the numbers of runs and the slowest run are exact.
 
 Seven polls make at most 7 x 24 x 90 = 15,120 rows in 90 days, about 4 MB with the indexes. All are tasks of Fleet itself, so the number of machines does not matter. `removeOldRuns` removes older ones.
 
