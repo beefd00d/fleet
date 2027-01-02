@@ -3,6 +3,7 @@ import {
   defaultSshPort,
   fleetSshPort,
   readAuditCheck,
+  type AddressFamily,
   type Audit,
   type AuditValue,
 } from '../../../shared';
@@ -127,6 +128,10 @@ export function listPortsInUse(audit: Audit): number[] {
   return [...ports].sort((first, second) => first - second);
 }
 
+/** The value of such a finding. It is saved and compared, so its words never change. */
+export const describeOutsidePort = (port: number, family: AddressFamily) =>
+  `Port ${port} answers from outside over ${addressFamilyLabels[family]}`;
+
 export const judgeFromOutside: Judge = (subject) => {
   const { machine, outside, publicAddresses, audit, wasThere } = subject;
   const isWithoutAddress = publicAddresses.length === 0;
@@ -149,7 +154,7 @@ export const judgeFromOutside: Judge = (subject) => {
       const behind = program ? ` On the machine, ${describeProgram(program)} listens there.` : '';
       return {
         id: portId('tcp', port, family),
-        value: `Port ${port} answers from outside over ${addressFamilyLabels[family]}`,
+        value: describeOutsidePort(port, family),
         expected: null,
         severity: 'critical',
         meaning: `Anyone on the internet can reach it, for example at ${address}.${behind} ${advice}`,

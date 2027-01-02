@@ -30,6 +30,10 @@ export interface FindingLine<Difference> {
   differences: Difference[];
 }
 
+/** In the words of the title. */
+export const sayFromOutside = (key: CheckKey, text: string) =>
+  key === 'exposure_from_outside' ? text.replace(' answers from outside ', ' responds from outside ') : text;
+
 type Finding = Pick<CheckDifference, 'id' | 'actual' | 'expected' | 'isIpv6Untested'>;
 
 /**
@@ -59,7 +63,7 @@ export function describeFindings<Difference extends Finding>(
   }
   return differences.map((difference) => {
     const isOfSshServer = key === 'ssh_listening' && difference.actual?.startsWith(sshListensOn);
-    const text = describeDifference(difference);
+    const text = sayFromOutside(key, describeDifference(difference));
     const reason =
       history === 'never_closed' && isAboutOpenSsh({ key, ...difference }) ? ', and public SSH was never closed' : '';
     return {
@@ -150,7 +154,7 @@ export function describeFound(key: CheckKey, { actual }: Pick<CheckDifference, '
             `Port ${port} over ${family}: ${sourceStart}${source ? describeSource(source) : 'the internet'}`,
         )
         .join('; ')
-    : actual;
+    : actual && sayFromOutside(key, actual);
 }
 
 export type CheckEvent = 'Not as expected' | 'As expected again' | 'No longer checked';

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.142.0 |
+| Version | 0.143.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 01:12 CST |
+| Last modified | 2027-01-02 04:54 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -683,3 +683,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 826 | Lists to review are one line per machine, and a reason on the dashboard that never changes the status | They are a task and no problem. Section 8 of the spec does not count them as a warning |
 | 827 | Silence that a later check from outside finds counts for the page state only where both ports of SSH answered before. Otherwise the page names the check and stays at "not confirmed" | The owner could never get rid of "has not been checked". Silence alone is still no proof, as for the lockdown |
 | 828 | With `IPV6=no` in UFW, the policies that the kernel has for IPv6 decide. If nobody can read them, an open finding stays and no new one comes | UFW then blocks IPv6. The setting alone made a false critical finding |
+| 829 | In `after.rules` and `after6.rules` Fleet expects only the file of the package with the block of this version, compared as a whole. It keeps a copy of the two files of the package | Each update that changes the block raised a critical alarm after the next setup. The machine gives only a checksum, so a part cannot be compared. Without the copy, a foreign line in the file could not be told from Fleet's |
+| 830 | Ports 80 and 443 that respond from outside are expected after Fleet prepared a machine for Dokploy, only with the role Applications or Proxy and while `dokploy-traefik` has the port. The job may be older than the last check | It was reported as a possible break-in right after **Prepare for Dokploy**. Elsewhere the firewall keeps them closed, so a response is not Fleet's work |
+| 831 | Changes 814: a lockdown that was never confirmed does not end "never closed" when the machine recorded that it undid exactly that change. `fleet-rollback` writes `was_unconfirmed` for it. Without the record it counts as closed before, as until now | The machine opened SSH itself, and Fleet called that a possible break-in. It is a record with the time of the saved state and no guess |
+| 832 | A clock that is not synchronized is no finding in the first 10 minutes after a start. The check says why, and an open finding stays | The system needs the network first. The finding came 18 seconds after a start and stayed until the next whole check, 6 hours later |
+| 833 | The words "responds from outside" are made when a finding is shown. The saved value keeps "answers" | A new value would report every accepted port again |
+| 834 | A mark of a lockdown without a date makes no silence count as proof that SSH is closed | Silence from before the lockdown says nothing. Only a mark that somebody wrote by hand has no date |

@@ -29,7 +29,7 @@ import {
   type PublicPort,
   type PublicTcpPort,
 } from '../../server/ssh/lockdownState';
-import { saveClosing } from '../../server/ssh/publicSshHistory';
+import { saveClosing, takeBackClosing } from '../../server/ssh/publicSshHistory';
 import { findHomeNetworkProblem, findLockdownProblem, findTailnetAccess } from '../../server/ssh/publicSsh';
 import {
   addressFamilyLabels,
@@ -355,7 +355,10 @@ async function followUndo(
         'job again, or on the machine: sudo fleet-restore-ssh',
     };
   }
-  await saveFinding(context, (transaction) => saveLockdownState(transaction, machineId, lockdown));
+  await saveFinding(context, (transaction) => {
+    saveLockdownState(transaction, machineId, lockdown);
+    if (!openedInstead && !state.sshAfterUndo) takeBackClosing(transaction, machineId);
+  });
   const undone = openedInstead ?? `The machine restored its firewall and SSH settings at ${lastUndoAt}`;
   log(
     `${undone}. ${open.length > 0 ? `Responding again: ${open.join(', ')}` : 'Fleet got no response from a public port'}`,

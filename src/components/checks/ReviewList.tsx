@@ -15,7 +15,7 @@ export function ReviewList({ check, review }: { check: ShownCheck; review: NonNu
       <div>
         {review.isAfterSetup
           ? 'Fleet did not create these. They were on the machine when its setup finished.'
-          : 'Nobody has confirmed this list yet.'}{' '}
+          : 'No one has confirmed this list yet.'}{' '}
         Untick each line that you do not expect. Fleet then reports it as a finding, and offers <strong>Fix it</strong>{' '}
         if it can fix it. Fleet reports any later change.
       </div>

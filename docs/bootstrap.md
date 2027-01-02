@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.99.0 |
+| Version | 0.100.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:25 CST |
+| Last modified | 2027-01-02 04:54 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -809,7 +809,7 @@ The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that i
 **`/var/lib/fleet/rollback/last-run.json`** has only the last run: each one writes over it, and there is no history. It is one line, filled up with spaces to 300 bytes, so that it can be written on a full disk:
 
 ```
-{"finished_at":"2026-12-29T21:14:40Z","saved_at":"2026-12-29T21:09:31Z","result":"restored","failures":0,"saved_state":"usable","ssh":"as before"}
+{"finished_at":"2026-12-29T21:14:40Z","saved_at":"2026-12-29T21:09:31Z","result":"restored","failures":0,"saved_state":"usable","ssh":"as before","was_unconfirmed":true}
 ```
 
 | Field | Means |
@@ -820,6 +820,7 @@ The app reads it in `src/worker/lockdown/undoState.ts`. It ignores fields that i
 | `failures` | How many steps failed |
 | `saved_state` | `usable`, or `damaged` when it was not used: it is damaged or missing, or SSH does not work with its settings |
 | `ssh` | `as before`, `open`, `open until the next restart` or `not open` |
+| `was_unconfirmed` | `true` when the change that was undone still waited for its confirmation. `false` for `fleet-restore-ssh` and for a copy of a state that was confirmed. Releases up to 0.3.0 do not write it |
 
 Releases up to 0.1.3 wrote neither `saved_state` nor `ssh`. Who writes the file:
 

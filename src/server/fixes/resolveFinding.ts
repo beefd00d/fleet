@@ -19,7 +19,7 @@ import { makeId, portId, showText } from '../checks/observation';
 import { mayBelongTo } from '../firewall/loadedRules';
 import { fleetComment, groupRules, ownerComment } from '../firewall/rules';
 import { reloadCommand } from '../firewall/findRuleProblem';
-import { ownFirewallFiles } from '../checks/ownFirewallFiles';
+import { isWrittenWhole } from '../checks/ownFirewallFiles';
 import { isPlainText } from './centralCommands';
 
 /** Only a lockdown puts these right on a machine whose public SSH is not closed: until then the roles keep port 22 open. */
@@ -263,7 +263,7 @@ function resolveRule({ audit, difference }: Finding): Resolution {
   const files = Object.keys(valueOf(audit, 'firewall.ufw_rules')?.other_files_sha256 ?? {});
   const file = files.find((path) => itemOfFile(path, null).id === id);
   if (file) {
-    if (ownFirewallFiles.some((name) => name === file)) return runRole('firewall');
+    if (isWrittenWhole(file)) return runRole('firewall');
     return byHand(
       `Someone or a program changed the UFW file ${showText(file)}, and Fleet does not know what was in it before. Read it. If everything in it is correct, press "This is expected"`,
       ...(isPlainText(file) ? [`sudo less /etc/ufw/${file}`] : []),

@@ -76,8 +76,13 @@ export function acceptCheck(database: Database, acceptance: CheckAcceptance, act
         const isThere = ({ id }: ExpectedItem) =>
           actual.problem !== null || actual.items.some((item) => item.id === id);
         const added = rejected.filter((item) => isThere(item) && !open.some(({ id }) => id === item.id));
+        // One whose value changed since the setup is a finding already.
+        const reject = (entry: CheckDifference): CheckDifference =>
+          entry.isRejected || !rejected.some(({ id }) => id === entry.id)
+            ? entry
+            : { ...entry, isRejected: true, meaning: `${rejectedText} ${entry.meaning}` };
         open = [
-          ...open,
+          ...open.map(reject),
           ...added.map(({ id, value, state, harm, answeredAt }) => ({
             id,
             severity: definition.severity,

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.142.0 |
+| Version | 0.143.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 01:12 CST |
+| Last modified | 2027-01-02 05:05 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1729,9 +1729,16 @@ All ports of public SSH are one line. **Change words there and never in a judge:
 **Whether public SSH was ever closed** is in `src/server/ssh/publicSshHistory.ts`, and in a row of `snapshot` that never goes back from `closed_before`. `updatePublicSshHistory` judges it with each new result of `ssh_public_ports`, before the other checks. It is only about the ports 22 and 5822, open to the whole internet. Another port, a rule for one address and what the owner accepted play no part in it.
 
 - `never_closed`: an unbroken row of checks that all found port 22 open to the internet, from the first check that could look. The machine says that it has no mark of a lockdown and no copy of one.
-- `closed_before`: anything that breaks that row, for good. The row of `snapshot` has the last state of each sign (`signs`): the rules of the firewall for each of the two ports and address family, whether SSH listens there, and each address that was tried from outside. One sign that ever changed between open and closed is enough, and a refusal or silence is closed. Only 5822 that opens while port 22 was open all the time breaks nothing, because that is a step of the setup. An address that was never tried counts as silent before when every other one of its family was. What also breaks it: the mark, a job that began to close public SSH, also when that was undone (`saveClosing`, and `mayHaveChanged` in the saved row of the lockdown), a finding about port 22 that ended, a port that answers although the machine says that it is closed there, and a result of an older version without port 22 open.
+- `closed_before`: anything that breaks that row, for good. The row of `snapshot` has the last state of each sign (`signs`): the rules of the firewall for each of the two ports and address family, whether SSH listens there, and each address that was tried from outside. One sign that ever changed between open and closed is enough, and a refusal or silence is closed. Only 5822 that opens while port 22 was open all the time breaks nothing, because that is a step of the setup. An address that was never tried counts as silent before when every other one of its family was. What also breaks it: the mark, a job that began to close public SSH (`saveClosing`, and `mayHaveChanged` in the saved row of the lockdown), a finding about port 22 that ended, a port that answers although the machine says that it is closed there, and a result of an older version without port 22 open.
 - `not_seen`: the machine has no mark, but nobody could look yet whether SSH is open. A message then says that Fleet has never seen it closed, and has no word of a break-in only if it is from the first check.
 - `unknown`: everything else, treated as closed before. Also every Proxmox node, whose firewall leaves no mark.
+
+**A lockdown that the machine undid by itself breaks nothing,** but only when the undo is recorded. `last_run` of `fleet-rollback` has to say `restored`, `was_unconfirmed`, and the same `saved_at` as the change. Anything else counts as closed before, also an older `fleet-rollback`, which does not write `was_unconfirmed`.
+
+- A check that finds SSH closed while the undo is armed decides nothing (`isWaiting`). It keeps the row and the open finding as they are, saves `waitingFor`, and the check says that the change is not confirmed yet. The next check compares `waitingFor` with `last_run`. Without that record the open ports are told as opened again.
+- The copy for `fleet-restore-ssh` stays after an undo. With the same `saved_at` as the recorded undo it is no copy of a lockdown.
+- A job takes back its `saveClosing` when it saw the whole undo itself (`takeBackClosing`), unless a check came between. A job that was cancelled or cut off never does, so its machine counts as closed before although the undo is recorded.
+- While a check waits, the next one has to read `recovery.undo`. When it cannot, that counts as no record.
 
 What could not be read or tried is no sign: a login or a look that failed neither proves nor breaks anything. In doubt the rule is loud, so one look without an answer makes a machine "closed before" that never was.
 
@@ -1752,7 +1759,7 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 - `markForReview` gives such an item `review: 'needed'`. Items with the origin `fleet` and what every Debian and Ubuntu has (`builtIn`) get none. For a setup by 0.3.0, which marked nothing, `readWithReview` decides the same when it reads, also when the owner had accepted one thing in the list.
 - The database status stays `ok`. Only `stateOf` in `readChecks.ts` makes `not_reviewed` of it, and no message is sent. What a setup did for Dokploy is not asked about.
 - `readOrigins` says where a line comes from: cloud-init by its file in `/etc/sudoers.d`, the initial user by the logins of the setups, and whether a user has a key and becomes root without a password. The step `finalize` writes the same lines to its output and names the review in its note.
-- A line that the owner unticks leaves the expected state and becomes an open finding, so **Fix it** works. Nothing is removed automatically, and no message is sent, because the owner just said it. `isRejected` in the finding keeps a job of Fleet from making it expected again.
+- A line that the owner unticks leaves the expected state and becomes an open finding, so **Fix it** works. Nothing is removed automatically, and no message is sent, because the owner just said it. `isRejected` in the finding keeps every job of Fleet, also a first setup, from making it expected again. When the value of the line changed since the setup, the finding about it gets the mark.
 
 **Lists to review are one line per machine** (`splitChecks` in `checkText.ts`), with their number. The dashboard has the number as a reason (`tasks` in `health.ts`), which never changes the status of a machine.
 
@@ -1764,7 +1771,7 @@ expected, the state is "not reviewed" and nothing alerts. A machine that Fleet s
 - A finding ends when somebody looked again and it was gone, never because nobody looked. `cannotTell` of an observation names what an answer says nothing about. For ports, `answeredAt` in the finding has each address and port that answered, and it ends only when each was tried again.
   `listPortsThatAnswered` therefore puts these ports in every look, also in the quick one.
 - After a failed login the state is `unknown`, and open findings stay with `last_known_*`. After 24 hours the page and `listFindings` have a warning, one for each reason and not one for each check.
-- "Not checked" is shown when only the look from outside is missing.
+- "Not checked" is shown when only the look from outside is missing, or when a machine started less than 10 minutes before the check and its clock is not synchronized yet. `services_clock` is in the whole check only, every 6 hours, so a finding from right after a start stayed that long.
 
 **When it is said again.** A finding is new when no open one has the same ID and value, or the same ID and `state` where both have one. So a second user is news while the first is open. Something accepted that goes away is forgotten: a user, a key or a sudo rule at once, a program, container or port after 24 hours, because services
 restart. Rules of the firewall are never forgotten: one that is missing is a finding itself. Something that only follows from what was told before is not told again: what the machine says about a port that is known to be open to the internet, and ports that answer while the firewall is known to be off. The page shows
@@ -1782,17 +1789,19 @@ still counts as seen.
 | `lock_down_machine`, a fix with the role `firewall` | The rules that the role `firewall` wants |
 | `change_firewall`, a fix with rules | Exactly the rules that the preview named as added |
 | `set_up_proxmox_node` | Fleet's key and user, and rules with the comment `fleet`. Its firewall is another one, whose list is not known here |
-| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik`, and the ports of Docker Swarm |
+| `register_in_dokploy`, and `set_up_machine` when it did that step | Exactly what Dokploy needs, by value and not by who made it (`src/server/checks/dokployChanges.ts`): the key whose fingerprint the job saved, your user in the group `docker`, the ports 80 and 443 of `dokploy-traefik`, also as seen from outside, and the ports of Docker Swarm |
 | Every other job, also `preview_change`, which has the same parameters and only looks | Nothing |
 
 - **Only a job that succeeded counts,** because that is after the undo was confirmed. A check that runs while the undo is armed finds the rule and calls it a finding. The check after the job takes it back, because the finding is not older than the job.
 - **What was a finding before the job began is never its work.**
 - **A comment proves nothing.** Everybody with root can write `fleet`. So the rules are compared with `listFleetRules` (`src/server/firewall/fleetRules.ts`), which has the list of the role a second time. A test compares it with `vars/main.yml` of the role.
 - **What is loaded follows the rules.** A loaded line is expected when it is made of a rule that was just adopted (`isMadeOf`), and is not expected any more when its rule was removed (`mayBelongTo`). Findings about other rules do not matter for that. After a job with the role `firewall` the lines for UFW's logging are expected too, and lines of rules that let something in, or of a rule that the role took away, may be gone. Every other loaded line stays a finding: one in `ufw-before-input` can open SSH and is in no list of rules. 
+- **Ports 80 and 443 that respond from outside** are expected only when the machine may have them open (role `app` or `prx`, not at home), such a job succeeded, and the container `dokploy-traefik` has that port at this check. The job can be older than the check before, because the first look over IPv6 can come long after it. Any other port is a finding, and so is one of these while something else has it. After that, another program on them is a finding of `exposure_containers` or `exposure_programs`. When the first check after the job cannot read the containers, the ports are told once (issue 595).
 - **The order of the rules** (`orderOfRules.ts`) is that of the list in the expected state. Two rules can stand wrong only when one packet can fit both (`canFitBoth`) and one of them lets it in and the other does not. The finding names them in words. It is made in each check by `judgeOrder` and never saved as expected.
   A rule that a job added gets its place among the others (`placeRules`), and nothing changes among those, so the finding ends when the owner puts them right. Only **This is expected** on that finding takes the present order.
-- **`before.init` and `after.init` are proven by what is in them** (`ownFirewallFiles.ts`). The role `firewall` writes both whole, so Fleet fills in its own templates for the present state of the lockdown, and expects a file that is the same to the last character. No job is needed for that, so it also holds after the installer and for a finding from before.
-  A template with something that `fillTemplate` does not know proves nothing. A test fills in both. The other files of UFW have only a part from Fleet, and a change in them stays a finding.
+- **The files of UFW that the role `firewall` writes are proven by what is in them** (`ownFiles` in `ownFirewallFiles.ts`). Fleet fills in its own templates for this machine, and expects a file that is the same to the last character, unless the owner rejected that very content. No job is needed for that, so it also holds after the installer and for a finding from before.
+  `before.init` and `after.init` are whole files of the role. In `after.rules` and `after6.rules` it has a block at the end of the file of the package, so Fleet knows that file too (`packagedUfwFiles.ts`), and any other change in it stays a finding. The price is issue 594.
+  A template with something that `fillTemplate` does not know proves nothing. `tests/unit/ownFirewallFiles.test.ts` fills in all of them and compares the list with the tasks of all roles, so a role that writes another file there fails the test.
 
 A new job that changes a machine needs a place in `listOwnChanges`, or its work alerts.
 

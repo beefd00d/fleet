@@ -3,7 +3,7 @@ import { defaultSshPort, readAuditCheck, ufwRuleSchema, type CheckKey, type JobT
 import { markReviewed } from './reviewLists';
 import type { Transaction } from '../database/connection';
 import { job, jobStep, type checkResult } from '../database/schema';
-import { readFleetRules } from '../firewall/fleetRules';
+import { mayAnswerOnWebPorts, readFleetRules } from '../firewall/fleetRules';
 import { isLettingInByRule, isLogging, isMadeOf, mayBelongTo, readRulesOfLoaded } from '../firewall/loadedRules';
 import { jobParametersSchema } from '../jobs/jobParameters';
 import { readActual, toExpected, type ExpectedItem } from './compare';
@@ -118,7 +118,10 @@ export function adoptOwnChanges(
     key === 'firewall_rules'
       ? adoptOwnFiles(saved, observation.items, {
           templates: subject.firewallTemplates,
+          open: previous.differences ?? [],
           isLocked: isLocked(subject),
+          isWeb: mayAnswerOnWebPorts(transaction, subject.machine),
+          isCentral: subject.machine.isCentral,
           sshPort: readSshPort(subject),
         })
       : saved;
@@ -126,6 +129,8 @@ export function adoptOwnChanges(
     key === 'firewall_rules'
       ? readFleetRules(transaction, subject.machine, isLocked(subject)).map((rule) => itemOfRule(rule).value)
       : [];
+  // A look from outside can come long after the job, such as the first one over IPv6.
+  const isSeenLate = key === 'exposure_from_outside';
   const changes = transaction
     .select({ id: job.id, type: job.type, parameters: job.parameters, startedAt: job.startedAt })
     .from(job)
@@ -135,7 +140,7 @@ export function adoptOwnChanges(
         // One that failed was undone or can have changed nothing, and then nothing here is its work.
         eq(job.status, 'succeeded'),
         isNotNull(job.startedAt),
-        gt(job.finishedAt, previous.checkedAt),
+        ...(isSeenLate ? [] : [gt(job.finishedAt, previous.checkedAt)]),
       ),
     )
     .all()

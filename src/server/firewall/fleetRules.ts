@@ -15,6 +15,13 @@ import { everywhereOf, fleetComment, tailnetInterface } from './rules';
 
 type Parts = Partial<Pick<UfwRule, 'protocol' | 'to_port' | 'from_address' | 'interface_in'>>;
 
+interface WebQuestion {
+  hosting: HostingKind;
+  roleCodes: readonly string[];
+}
+const isWebServer = ({ hosting, roleCodes }: WebQuestion) =>
+  hosting !== 'home' && roleCodes.some((code) => publicWebRoles.includes(code));
+
 /**
  * The rules that the role `firewall` wants on a machine, as `firewall_rules` in its `vars/main.yml`. A test compares both. The comment `fleet`
  * alone does not make a rule Fleet's, because anybody on the machine can write it.
@@ -32,7 +39,7 @@ export function listFleetRules({
 }): UfwRule[] {
   const tcp = (port: number | string): Parts => ({ protocol: 'tcp', to_port: String(port) });
   const isAtHome = hosting === 'home';
-  const isWeb = !isAtHome && roleCodes.some((code) => publicWebRoles.includes(code));
+  const isWeb = isWebServer({ hosting, roleCodes });
   const sshPorts = [defaultSshPort, fleetSshPort];
   const forBoth: Parts[] = [
     { interface_in: tailnetInterface },
@@ -64,21 +71,29 @@ export function listFleetRules({
   ];
 }
 
+function readRoleCodes(database: Reader, machineId: string): string[] {
+  const others = database
+    .select({ code: role.code })
+    .from(machineRole)
+    .innerJoin(role, eq(machineRole.roleId, role.id))
+    .where(eq(machineRole.machineId, machineId))
+    .all();
+  return [readMainRoleCode(database, machineId) ?? '', ...others.map(({ code }) => code)];
+}
+
+/** Whether the role `firewall` lets the internet in on the web ports: `firewall_is_web` in its `vars/main.yml`. */
+export const mayAnswerOnWebPorts = (database: Reader, { id, hosting }: { id: string; hosting: HostingKind }): boolean =>
+  isWebServer({ hosting, roleCodes: readRoleCodes(database, id) });
+
 export function readFleetRules(
   database: Reader,
   { id, hosting }: { id: string; hosting: HostingKind },
   isLocked: boolean,
 ): UfwRule[] {
-  const others = database
-    .select({ code: role.code })
-    .from(machineRole)
-    .innerJoin(role, eq(machineRole.roleId, role.id))
-    .where(eq(machineRole.machineId, id))
-    .all();
   return listFleetRules({
     isLocked,
     hosting,
     homeNetwork: hosting === 'home' ? findNetworkForRoles(database, id).network : null,
-    roleCodes: [readMainRoleCode(database, id) ?? '', ...others.map(({ code }) => code)],
+    roleCodes: readRoleCodes(database, id),
   });
 }

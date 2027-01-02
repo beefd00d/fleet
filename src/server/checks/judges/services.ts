@@ -2,13 +2,14 @@ import {
   centralTag,
   formatBytes,
   isProxmoxNode,
+  readAuditCheck,
   serverTag,
   type AuditCheckName,
   type AuditValue,
   type CheckKey,
 } from '../../../shared';
 import { formatMoment } from '../../formatMoment';
-import { Evidence, makeId, showText, type Judge, type ObservedItem } from '../observation';
+import { Evidence, makeId, showText, type Judge, type ObservedItem, type Subject } from '../observation';
 
 const millisecondsPerDay = 86_400_000;
 const warning = 'warning' as const;
@@ -201,20 +202,41 @@ export const judgeJournal: Judge = (subject) => {
   );
 };
 
+/** The system compares its clock only once the network is up, and asks again after some minutes when the first servers do not respond. */
+const longestFirstSynchronization = 10 * 60_000;
+
+/** Both moments are of the clock of the machine. */
+function hasJustStarted({ audit }: Subject): boolean {
+  const start = 'sections' in audit ? readAuditCheck(audit, 'system.last_start') : null;
+  if (!('sections' in audit) || !audit.generated_at || start?.status !== 'known') return false;
+  const age = Date.parse(audit.generated_at) - Date.parse(start.value.started_at);
+  return age >= 0 && age < longestFirstSynchronization;
+}
+
 export const judgeClock: Judge = (subject) => {
   const evidence = new Evidence(subject);
   const clock = evidence.read('services.clock');
   const program = evidence.readIfPresent('services.time_sync');
   const meaning = 'If the clock is wrong, certificates and logins fail, and the times in logs are wrong.';
   const items: ObservedItem[] = [];
-  if (clock && !clock.synchronized) {
-    items.push(problemOf(makeId('clock', 'right'), 'Not compared with other clocks', 'Synchronized', meaning));
+  const rightId = makeId('clock', 'right');
+  const isTooEarly = clock?.synchronized === false && hasJustStarted(subject);
+  if (clock && !clock.synchronized && !isTooEarly) {
+    items.push(problemOf(rightId, 'Not compared with other clocks', 'Synchronized', meaning));
   }
   if (program === 'absent')
     items.push(problemOf(makeId('unit', 'there'), 'No program keeps it right', 'One runs', meaning));
   else if (program === 'missing') evidence.read('services.time_sync');
   else if (program) items.push(...describeUnit(program, meaning));
-  return evidence.found(items);
+  return {
+    ...evidence.found(
+      items,
+      isTooEarly
+        ? 'The machine has just started, so its clock may not be synchronized yet. The next check shows it'
+        : null,
+    ),
+    cannotTell: ({ id }) => isTooEarly && id === rightId,
+  };
 };
 
 export const judgeHostname: Judge = (subject) => {
