@@ -76,11 +76,11 @@ function addMachine(name: string, journalId: string | null, sends = true) {
   return id;
 }
 
-type Question = 'count' | 'groups' | 'known' | 'lastLines' | 'ofToday' | 'ahead' | 'aheadOf';
+type Question = 'count' | 'groups' | 'known' | 'lastLines' | 'ofToday' | 'older' | 'ahead' | 'aheadOf';
 type Answer = LogRow[] | ((response: ServerResponse, query: string) => unknown);
-function findQuestion(query: string): Question {
+function findQuestion(query: string, end: number): Question {
   if (query === errorQuery.anyLineQuery) return 'ofToday';
-  if (query === errorQuery.lineCountQuery) return 'ahead';
+  if (query === errorQuery.lineCountQuery) return end > Date.now() ? 'ahead' : 'older';
   if (query.includes('count() as lines')) return 'aheadOf';
   if (query.includes('rename _MACHINE_ID as journal_id')) return 'lastLines';
   if (query.includes('| limit ')) return 'groups';
@@ -93,7 +93,7 @@ async function startLogServer(answers: Partial<Record<Question, Answer>> = {}, m
     if (request.url === '/store/metrics') return response.end(metrics());
     return void text(request).then((body) => {
       const { query = '', start = '', end = '' } = Object.fromEntries(new URLSearchParams(body));
-      const question = findQuestion(query);
+      const question = findQuestion(query, Date.parse(end));
       asked.push({ question, query, start: Date.parse(start), end: Date.parse(end) });
       const answer = answers[question] ?? [];
       if (typeof answer === 'function') return answer(response, query);
@@ -763,14 +763,21 @@ describe('machines whose logs stop', () => {
       servers: times,
       sendsTo,
       until = 30,
+      every = 5,
+      isFleetOff = () => false,
+      isSetUp = true,
     }: {
       servers: Times[];
       sendsTo: number[];
       until?: number;
+      every?: number;
+      isFleetOff?: Times;
+      /** Whether `fleet-audit` found the program that sends logs. */
+      isSetUp?: boolean;
     }) {
       vi.useFakeTimers({ toFake: ['Date'], now: start });
       onTestFinished(() => void vi.useRealTimers());
-      const sender = addMachine('atlas', exampleJournalId);
+      const sender = addMachine('atlas', exampleJournalId, isSetUp);
       const steady = addMachine('basalt', otherJournalId);
       const servers = await Promise.all(
         times.map(async (isUp, index) => {
@@ -785,7 +792,8 @@ describe('machines whose logs stop', () => {
         }),
       );
       setServers(...servers);
-      for (let at = 0; at <= until; at += 5) {
+      for (let at = 0; at <= until; at += every) {
+        if (isFleetOff(at)) continue;
         vi.setSystemTime(start.getTime() + at * minute);
         await look();
       }
@@ -849,6 +857,34 @@ describe('machines whose logs stop', () => {
       expect(critical).toHaveLength(0);
       expect(resultOf(servers[0] ?? '')?.status).toBe('ok');
     });
+
+    it('makes none of two failures that are hours apart, when it looks once an hour', async () => {
+      database.insert(schedule).values({ taskKey: 'log_silence', enabled: true, intervalSeconds: 3600 }).run();
+      const { critical } = await run({
+        servers: [(at) => at !== 120 && at !== 360],
+        sendsTo: [0],
+        until: 600,
+        every: 60,
+      });
+      expect(critical).toHaveLength(0);
+    });
+
+    it('goes on with the same finding when Fleet was off for hours and the server is still down', async () => {
+      const { servers, critical } = await run({
+        servers: [(at) => at < 10],
+        sendsTo: [0],
+        until: 400,
+        isFleetOff: (at) => at > 100 && at < 300,
+      });
+      expect(critical).toHaveLength(1);
+      expect(resultOf(servers[0] ?? '')?.differences?.[0]).toMatchObject({ severity: 'critical' });
+      expect(textOf(servers[0] ?? '')).toContain('not worked reliably');
+    });
+
+    it('stays unknown for a machine of which only its lines say that it sends', async () => {
+      const { sender } = await run({ servers: [(at) => at < 10], sendsTo: [0], isSetUp: false });
+      expect(resultOf(sender)?.status).toBe('unknown');
+    });
   });
 
   describe('with lines from the future', () => {
@@ -872,6 +908,7 @@ describe('machines whose logs stop', () => {
       const state = {
         metrics: metrics(100),
         ofToday: line,
+        older: '40',
         ahead: '0',
         aheadOf: [] as LogRow[],
         lastLines: [lastLine()],
@@ -886,6 +923,7 @@ describe('machines whose logs stop', () => {
         {
           lastLines: send(() => state.lastLines),
           ofToday: send(() => state.ofToday),
+          older: send(() => [{ lines: state.older }]),
           ahead: send(() => [{ lines: state.ahead }]),
           aheadOf: send(() => state.aheadOf),
         },
@@ -893,11 +931,19 @@ describe('machines whose logs stop', () => {
       );
       setServers({ machineId: logMachine, port });
       const told = () => database.select().from(notification).all();
-      return { atlas, logMachine, state, told };
+      /** With a look every 5 minutes. */
+      const pass = async (minutes: number) => {
+        for (let passed = 0; passed < minutes; passed += 5) {
+          vi.setSystemTime(Date.now() + 5 * minute);
+          if (state.lastLines.length > 0) state.lastLines = [lastLine()];
+          await look();
+        }
+      };
+      return { atlas, logMachine, state, told, pass };
     }
 
     it('tells once that a store discards the lines of today, and does not blame the machines', async () => {
-      const { atlas, logMachine, state, told } = await prepareStore();
+      const { atlas, logMachine, state, told, pass } = await prepareStore();
       await look();
       expect(resultOf(logMachine)?.status).toBe('ok');
       Object.assign(state, { ofToday: [] });
@@ -921,9 +967,43 @@ describe('machines whose logs stop', () => {
       expect(resultOf(logMachine)?.status).toBe('changed');
       Object.assign(state, { metrics: metrics(60), ofToday: line, lastLines: [lastLine()] });
       await look();
+      expect(shown()).toMatchObject({ isRefusing: false });
+      // Until the others have sent their lines again, nobody is called silent.
+      state.lastLines = [];
+      await look();
+      expect(resultOf(atlas)?.status).toBe('unknown');
+      expect(resultOf(logMachine)?.status).toBe('changed');
+      state.lastLines = [lastLine()];
+      await pass(61);
       expect(resultOf(logMachine)?.status).toBe('ok');
       expect(resultOf(atlas)?.status).toBe('ok');
-      expect(shown()).toMatchObject({ isRefusing: false });
+      expect(told()).toHaveLength(1);
+    });
+
+    it('does not take lines that waited over midnight for a refusal', async () => {
+      const { logMachine, state, told, pass } = await prepareStore();
+      await look();
+      for (let more = 1; more <= 6; more += 1) {
+        Object.assign(state, { ofToday: [], older: String(40 + more * 100), metrics: metrics(100 + more * 100) });
+        await pass(5);
+      }
+      expect(resultOf(logMachine)?.status).toBe('ok');
+      expect(told()).toHaveLength(0);
+    });
+
+    it('tells once of a full disk that is freed and full again, and blames no machine when it takes lines again', async () => {
+      const { atlas, logMachine, state, told, pass } = await prepareStore();
+      for (const readOnly of [1, 0, 1, 0]) {
+        Object.assign(state, { metrics: metrics(100, { readOnly }), lastLines: [] });
+        await pass(5);
+        expect(resultOf(logMachine)?.status).toBe('changed');
+        expect(resultOf(atlas)?.status).toBe('unknown');
+      }
+      expect(told()).toHaveLength(1);
+      expect(told()[0]?.body).toContain('its disk is nearly full');
+      state.lastLines = [lastLine()];
+      await pass(61);
+      expect(resultOf(logMachine)?.status).toBe('ok');
       expect(told()).toHaveLength(1);
     });
 

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.136.0 |
+| Version | 0.137.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:28 CST |
+| Last modified | 2027-01-01 22:37 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -669,5 +669,5 @@ Choices made where the spec left room, with the reason. Newest last.
 | 808 | A line from later than tomorrow is lost, and counted. All others are kept with the time that they claim. Only syslog gets the time of its arrival | Nothing on the way can change the time in the native protocol, and a program of our own in front of the store would be one more that every line depends on. The machine gets a warning, and the page shows both numbers |
 | 809 | A restart of the store is the whole repair for days from the future, by a timer each hour, and only while the clock is synchronized | The store deletes such days itself at each start, so no program of Fleet deletes logs |
 | 810 | A log server that is away, just back or stores nothing is no witness, and the other one decides alone. Replaces the first part of 662: a server with trouble made the check unknown for every machine | That is what the second log server is for. Each server still has its own difference, so a machine that reaches only one of two is found |
-| 811 | A log server with failures over an hour without a calm hour between them is critical, as the same finding as one that does not answer. A store that discards the lines of today is critical at once | Critical ones are sent at once and once. A warning waits for the daily summary. A calm hour, because Fleet looks every 5 minutes and a server that comes and goes is often up at two or three looks in a row |
+| 811 | A log server with at least three failed looks over an hour, without a calm hour between them, is critical, as the same finding as one that does not answer. A store that discards the lines of today is critical, and so is one whose disk is too full | Critical ones are sent at once and once. A warning waits for the daily summary. A calm hour, because Fleet looks every 5 minutes and a server that comes and goes is often up at two or three looks in a row. Trouble after a calm hour is new, so a server that is away for an hour every two hours is told each time. A full disk does not end by itself |
 | 812 | The task `log_silence` does not fail when no log server responds | It did its work: each check says why it is unknown, and the log server has the finding |

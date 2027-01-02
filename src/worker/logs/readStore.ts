@@ -11,6 +11,8 @@ const millisecondsPerDay = 24 * 60 * minute;
 const clockAllowance = 10 * minute;
 /** No version of the store that Fleet installed takes lines from later than this. */
 const mostDaysAhead = 3;
+/** More than the log servers keep. */
+const mostDaysBefore = 31;
 
 /** VictoriaLogs keeps one part for each day in UTC. */
 const startOfDay = (moment: number) => Math.floor(moment / millisecondsPerDay) * millisecondsPerDay;
@@ -19,6 +21,8 @@ export interface StoreReading {
   receivedLines: number;
   /** Null just after midnight, when nobody can tell. */
   hasLinesOfToday: boolean | null;
+  /** Null when there are lines of today, or nobody can tell. */
+  olderLines: number | null;
   isReadOnly: boolean;
   hasLaterDays: boolean;
   linesAhead: number;
@@ -59,6 +63,17 @@ export async function readStore(
           mostRows: 2,
           signal,
         });
+    const hasLinesOfToday = ofToday && ofToday.length > 0;
+    const [older] =
+      hasLinesOfToday === false
+        ? await askOne(server, readToken, {
+            query: lineCountQuery,
+            from: new Date(today - mostDaysBefore * millisecondsPerDay),
+            until: new Date(today - 1),
+            mostRows: 2,
+            signal,
+          })
+        : [];
     const [total] = await askOne(server, readToken, { ...ahead, query: lineCountQuery, mostRows: 2 });
     const linesAhead = total ? readCount(total.lines) : 0;
     const rows =
@@ -71,7 +86,8 @@ export async function readStore(
         : [];
     return {
       receivedLines,
-      hasLinesOfToday: ofToday && ofToday.length > 0,
+      hasLinesOfToday,
+      olderLines: older ? readCount(older.lines) : null,
       isReadOnly: readOnly > 0,
       hasLaterDays: newestSeconds * 1000 >= startOfDay(now.getTime() + clockAllowance) + 2 * millisecondsPerDay,
       linesAhead,
@@ -84,17 +100,34 @@ export async function readStore(
   }
 }
 
-/** The store says nowhere that it refuses lines. But then it goes on receiving some, and has none of today. */
-export function judgeStore(reading: StoreReading, before: LogStoreState | null, now: Date): LogStoreState {
-  const { receivedLines, hasLinesOfToday, isReadOnly, hasLaterDays, linesAhead, discardedLines } = reading;
+/**
+ * The store says nowhere that it refuses lines. But then it goes on receiving some, has none of today, and the older ones do not become more.
+ * After an outage over midnight those become more, because the machines send first what waited. `isSteady` is false just after an outage.
+ */
+export function judgeStore(
+  reading: StoreReading,
+  before: LogStoreState | null,
+  { now, isSteady }: { now: Date; isSteady: boolean },
+): LogStoreState {
+  const { receivedLines, hasLinesOfToday, olderLines, isReadOnly, hasLaterDays, linesAhead, discardedLines } = reading;
   // After a restart it counts from 0.
-  const hasRestarted = before !== null && receivedLines < before.receivedLines;
-  const hasReceived = before !== null && receivedLines > (hasRestarted ? 0 : before.receivedLines);
-  const since = before?.refusingSince ?? (hasLinesOfToday === false && hasReceived ? now.toISOString() : null);
+  const countedBefore = before && receivedLines >= before.receivedLines ? before.receivedLines : 0;
+  const isRefusing =
+    isSteady &&
+    !isReadOnly &&
+    before !== null &&
+    before.olderLines !== null &&
+    olderLines !== null &&
+    olderLines <= before.olderLines &&
+    receivedLines > countedBefore;
+  const since = before?.refusingSince ?? (isRefusing ? now.toISOString() : null);
+  const refusingSince = hasLinesOfToday ? null : since;
   return {
     receivedLines,
-    refusingSince: hasLinesOfToday ? null : since,
+    olderLines,
+    refusingSince,
     isReadOnly,
+    unableAt: refusingSince || isReadOnly ? now.toISOString() : (before?.unableAt ?? null),
     hasLaterDays,
     linesAhead,
     discardedLines,

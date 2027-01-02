@@ -35,11 +35,11 @@ The other log server continues. Each machine keeps the missing lines: up to 2 GB
 
 TrueNAS keeps nothing: what it sends while a log server is down is only on the other one.
 
-Fleet continues to find silent machines with the log server that works. If none works, the check is unknown and says why. If a log server fails for more than an hour, all the time or again and again, you get one message.
+Fleet continues to find silent machines with the log server that works. If none works, the check is unknown and says why. If a log server fails for more than an hour, all the time or again and again, you get one message. The finding ends after at least an hour without a failure.
 
 ## How long logs are kept
 
-Up to 30 days, or until the logs use 70% of the disk. Then the oldest day is deleted. The two newest days are never deleted, so a machine that writes very much can fill the disk beyond that limit. When only 5% of the disk is free, the log server accepts no more logs.
+Up to 30 days, or until the logs use 70% of the disk. Then the oldest day is deleted. The two newest days are never deleted, so a machine that writes very much can fill the disk beyond that limit. When only 5% of the disk is free, the log server accepts no more logs until you free up some space, and you get a message.
 
 ## Two machines with one ID
 

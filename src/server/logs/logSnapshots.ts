@@ -61,10 +61,14 @@ export type LogErrors = z.infer<typeof errorsSchema>;
 const storeStateSchema = z.object({
   /** Since it started. Only whether the number grows says something. */
   receivedLines: count,
+  /** How many lines from before today it has, asked only when it has none of today. More of them at the next look are lines that waited. */
+  olderLines: count.nullable(),
   /** Since when it stores no line of today although lines arrive, or null. */
   refusingSince: moment.nullable(),
   /** Its disk is nearly full, so it takes nothing. The machines keep their lines. */
   isReadOnly: z.boolean(),
+  /** The last look at which it could not store new lines, or null. */
+  unableAt: moment.nullable(),
   /** It has lines from later than tomorrow, which could push out those of today. */
   hasLaterDays: z.boolean(),
   /** Stored lines with a time in the future. */
@@ -80,8 +84,8 @@ const serverStateSchema = z.object({
   lastAnswerAt: moment,
   /** Since when it has answered each time. Null while it does not. */
   answersSince: moment.nullable(),
-  /** The first and the last failure of a time in which it never answered for long without one. Null after a calm time. */
-  trouble: z.object({ since: moment, until: moment }).nullable().default(null),
+  /** The first and the last failed look of a time without a long calm in it, and how many there were. Null after a calm time. */
+  trouble: z.object({ since: moment, until: moment, failures: count }).nullable().default(null),
   /** Of the last answer that Fleet understood. */
   store: storeStateSchema.nullable().default(null),
 });

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.134.0 |
+| Version | 0.135.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:28 CST |
+| Last modified | 2027-01-01 22:37 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1680,9 +1680,9 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 **Silence.**
 
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
-- **Each server is a witness of its own.** One that is away, in its first 15 minutes after it is back (it first gets what waited), or that stores no new lines says nothing about the machines: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
-- **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. Failures over an hour or more without a calm hour between them are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). That is the same finding with another value, so the owner gets one message, and it ends after a calm hour.
-- **A store that discards the lines of today** says so nowhere: the warning is only in its own journal, and the senders get HTTP 200. Fleet finds it by two signs together: it went on receiving lines (`vl_rows_ingested_total`) and has none of today in UTC. Critical, at once. Not judged in the first 15 minutes of a day.
+- **Each server is a witness of its own.** One that is away or stores no new lines, and one in its first 15 minutes after either (it first gets what waited), says nothing about the machines: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
+- **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. At least three failed looks over an hour or more, without a calm hour between them, are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). With a schedule of 15 minutes or more the calm time is twice the longest pause between looks. That is the same finding with another value, so the owner gets one message. It ends after the calm time, and trouble after that is a new message.
+- **A store that discards the lines of today** says so nowhere: the warning is only in its own journal, and the senders get HTTP 200. Fleet finds it by three signs together: between two looks it went on receiving lines (`vl_rows_ingested_total`), it has none of today in UTC, and the older ones did not become more. After an outage over midnight they do, because the machines send first what waited. Not judged in the first 15 minutes of a day, after an outage or after a full disk. Critical, as is a disk that is too full to take lines. Both findings end an hour after the store takes lines again, so a disk at the edge is one message.
 - Lines with a time in the future are counted on each server, from 10 minutes ahead. A machine with such lines has a warning, because its silence could go unnoticed until that time has passed.
 - A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, that was away at a look in the last 15 minutes (`log_absence` in `snapshot`), or on which a job worked in the last 15 minutes, gives no new finding.
 

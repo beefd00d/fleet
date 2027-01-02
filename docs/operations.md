@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.56.0 |
+| Version | 0.57.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 22:28 CST |
+| Last modified | 2027-01-01 22:37 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -492,7 +492,7 @@ Two machines with the role `log` keep the logs of all machines, each a full copy
 | Seen | What to do |
 |---|---|
 | A log server is away | On it: `systemctl status 'fleet-log-*'`, then `journalctl -u fleet-log-store -u fleet-log-gateway -n 50`. "Tailscale does not have the address" means what it says, and only the reader of syslog says it. What waits arrives afterwards by itself |
-| A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
+| A log server takes no more logs | Less than 5% of its disk is free. Free some space: when the two newest days fill the disk, the store deletes nothing by itself, and no new day can begin. The machines keep the lines until then |
 | "The log server on this machine discards new lines" | `journalctl -u fleet-log-store \| grep inactive` shows it. `sudo systemctl restart fleet-log-store`, and if the store was set up before this finding existed, **Install again** in **Settings > Integrations**. Lines that were discarded meanwhile are only on the other log server |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
 | A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics | grep pending_data` shows what waits |

@@ -90,7 +90,9 @@ function addServers(database: Database, ids: string[]) {
     const now = new Date().toISOString();
     const store = {
       receivedLines: 5000,
+      olderLines: null,
       refusingSince: now,
+      unableAt: now,
       isReadOnly: true,
       hasLaterDays: true,
       linesAhead: 12,

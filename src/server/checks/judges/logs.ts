@@ -12,7 +12,6 @@ const ownServerId = 'log_server';
 const refusingId = 'log_server_refuses';
 const fullId = 'log_server_full';
 const laterDaysId = 'log_server_later_days';
-const storeIds: readonly string[] = [refusingId, fullId, laterDaysId];
 
 function findSilent({ servers, notChecked }: LogLook, now: Date): ObservedItem[] {
   if (notChecked) return [];
@@ -53,7 +52,7 @@ function findOwnProblems({ silentSince, unsteadySince, store }: OwnLogServer, no
       id: ownServerId,
       value: 'The log server on this machine has not worked reliably for more than an hour',
       severity: 'critical',
-      meaning: `It has failed to respond since ${formatMoment(new Date(unsteadySince))}, all the time or again and again. Until it works, only the other log server, if there is one, can show whether a machine's logs stop. The machines keep unsent lines until the space for them is used up. On this machine, "journalctl -u 'fleet-log-*'" shows why. The finding ends after ${unsteadyMinutes} minutes without a failure.`,
+      meaning: `It has failed to respond since ${formatMoment(new Date(unsteadySince))}, all the time or again and again. Until it works, only the other log server, if there is one, can show whether a machine's logs stop. The machines keep unsent lines until the space for them is used up. On this machine, "journalctl -u 'fleet-log-*'" shows why. The finding ends after at least ${unsteadyMinutes} minutes without a failure.`,
     });
   } else if (silentSince && isOlder(silentSince, now)) {
     items.push({
@@ -69,7 +68,7 @@ function findOwnProblems({ silentSince, unsteadySince, store }: OwnLogServer, no
       id: refusingId,
       value: 'The log server on this machine discards new lines',
       severity: 'critical',
-      meaning: `Lines arrive, but it has stored none from today (UTC). Fleet noticed this ${formatMoment(new Date(store.refusingSince))}. The machines do not keep these lines, so they are lost unless the other log server has them. Restart it with "sudo systemctl restart fleet-log-store", then choose Install again in Settings > Integrations.`,
+      meaning: `Lines arrive, but it has stored none from today (UTC). Fleet noticed this ${formatMoment(new Date(store.refusingSince))}. The machines do not keep these lines, so they are lost unless the other log server has them. Restart it with "sudo systemctl restart fleet-log-store", then choose Install again in Settings > Integrations. The finding ends an hour after the log server stores lines again.`,
     });
   }
   if (store?.isReadOnly) {
@@ -77,8 +76,9 @@ function findOwnProblems({ silentSince, unsteadySince, store }: OwnLogServer, no
       ...shared,
       id: fullId,
       value: 'The log server on this machine accepts no logs, because its disk is nearly full',
+      severity: 'critical',
       meaning:
-        'The machines keep their lines until the space for them is used up. Free up some space on this machine, or give it a larger disk and choose Install again in Settings > Integrations.',
+        'The machines keep their lines until the space for them is used up. The log server does not free space by itself while the logs of the two newest days fill the disk. Free up some space on this machine, or give it a larger disk and choose Install again in Settings > Integrations. The finding ends an hour after there is enough space.',
     });
   }
   if (store?.hasLaterDays) {
@@ -112,7 +112,10 @@ export const judgeLogSilence: Judge = ({ logs, now }) => {
     // No answer never ends a finding.
     cannotTell: ({ id }) => {
       if (id === ownServerId) return ownServer?.silentSince != null;
-      if (storeIds.includes(id)) return ownServer !== null && ownServer.store === null;
+      // A disk at the edge of being full would otherwise be news again and again.
+      if (id === refusingId || id === fullId)
+        return ownServer !== null && (!ownServer.store || ownServer.wasUnableLately);
+      if (id === laterDaysId) return ownServer !== null && ownServer.store === null;
       if (id === linesAheadId) return linesAhead === null;
       return isSilenceId(id) && (logs.notChecked !== null || unseen.has(id));
     },

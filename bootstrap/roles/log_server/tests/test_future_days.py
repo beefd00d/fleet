@@ -109,7 +109,10 @@ class RealStore(unittest.TestCase):
         return self.fail("VictoriaLogs did not start")
 
     def send(self, name, days_ahead, lines, size=0):
-        moment = datetime.datetime.now(datetime.timezone.utc) + datetime.timedelta(days=days_ahead)
+        """Days ahead begin at midnight, so that they are the same days at any time."""
+        moment = datetime.datetime.now(datetime.timezone.utc)
+        if days_ahead:
+            moment = moment.replace(hour=0, minute=0, second=0) + datetime.timedelta(days=days_ahead)
         for _ in range(0, lines, 100):
             rows = [{"_time": moment.isoformat(), "_msg": f"{name} {os.urandom(size).hex()}", "host": "marble"} for _ in range(100)]
             body = "\n".join(map(json.dumps, rows)).encode()
@@ -127,7 +130,7 @@ class RealStore(unittest.TestCase):
     def flood(self):
         """More than the limit, on each of the two days after today."""
         self.send("before", 0, 100)
-        for days_ahead in (1, 1.99):
+        for days_ahead in (1, 2):
             self.send("flood", days_ahead, 10_000, size=1000)
         time.sleep(self.look_seconds)
         self.send("current", 0, 300)
