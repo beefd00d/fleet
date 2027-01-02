@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.133.0 |
+| Version | 0.134.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:28 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1671,7 +1671,7 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 |---|---|
 | `log_counts`, every 5 minutes | One question for each machine, four at a time, for errors, hidden ones and lines without a level in 24 hours. Saved as `log_counts` in `snapshot`. When a question fails, the last counts stay with their age and the reason. A machine without any line has no count, never 0. When the last line is older than 15 minutes, or the server does not have the whole day, the tab and the dashboard say so |
 | `read_log_errors`, when the owner asks | At most 50 groups, the latest first, saved as `log_errors` for one hour: the loop of the worker deletes them, so no schedule can keep them. Asks the 7 days before one day at a time whether a group was there. When a day fails, or the lines do not go back 7 days, the page says that it cannot tell. It can be another server than that of the counts, so the page says by itself when that one lacks lines |
-| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine. Judges `logs_silent` |
+| `log_silence`, every 5 minutes | Asks each server for the first and the last line of each machine, and what its store does with new lines (`readStore.ts`). Judges `logs_silent`. It does not fail when no server responds: the checks and the finding say so |
 
 **Which server answers.** One server, never the sum of both. Only one that has lines of the machine is asked. First one that got a line in the last 15 minutes and has as old lines as the other, then one that has only newer lines, as after it was set up again, then one that gets nothing any more. The next one is asked when an answer fails or is of no use.
 
@@ -1680,7 +1680,10 @@ The worker asks the log servers, and `web` only reads what it saved. `src/server
 **Silence.**
 
 - Each server has its own difference (`logs_silent|<machine of the server>`). Any line counts as a sign. A quiet machine writes one every 5 minutes (`logSignText`).
-- A server that does not answer for 15 minutes is one finding, on the machine that it runs on. Findings about other machines stay as they are meanwhile, and no new ones come. Nothing is judged there in its first 15 minutes after it is back, because it first gets what waited.
+- **Each server is a witness of its own.** One that is away, in its first 15 minutes after it is back (it first gets what waited), or that stores no new lines says nothing about the machines: what was open about it stays, and nothing new comes. It takes nothing from what the other server says. Only when no server is a witness is the check unknown, with the reason and since when.
+- **What is wrong with a server** is a finding on the machine that it runs on. Not responding for 15 minutes is a warning. Failures over an hour or more without a calm hour between them are critical, whether it was away all the time or comes and goes (`trouble` in the snapshot `log_server`). That is the same finding with another value, so the owner gets one message, and it ends after a calm hour.
+- **A store that discards the lines of today** says so nowhere: the warning is only in its own journal, and the senders get HTTP 200. Fleet finds it by two signs together: it went on receiving lines (`vl_rows_ingested_total`) and has none of today in UTC. Critical, at once. Not judged in the first 15 minutes of a day.
+- Lines with a time in the future are counted on each server, from 10 minutes ahead. A machine with such lines has a warning, because its silence could go unnoticed until that time has passed.
 - A machine is expected to send when `vlagent` is set up there, when it sent in the last day, or when it has an open finding about it. So turning off `vlagent` never ends one. One that is away, that was away at a look in the last 15 minutes (`log_absence` in `snapshot`), or on which a job worked in the last 15 minutes, gives no new finding.
 
 **Hiding.** A rule in `log_ignore_rule` has the exact text of a group, for a service on a machine, a machine, or all. The server takes only a text that is in the saved reading, so nobody types a pattern. The page leaves out the group at once, and the counts are made again.

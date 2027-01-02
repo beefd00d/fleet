@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.135.0 |
+| Version | 0.136.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:28 CST |
 
 Choices made where the spec left room, with the reason. Newest last.
 
@@ -665,3 +665,9 @@ Choices made where the spec left room, with the reason. Newest last.
 | 806 | Fleet keeps how long its polls took as one row for each poll and hour, with the durations counted in buckets, for 90 days. The worker collects them in memory and saves them once a minute and when it stops. Replaces "nothing for polls" in 278. 271 still holds: no poll writes a `schedule_run` | The owner wants to see which tasks are slow or take much time, and the most frequent ones were missing. A row for each run would be almost a million rows in 90 days, and these are 21,600. The price: a median that is up to 6% off, no single runs, and a crash loses a minute |
 | 800 | The worker asks the web app through a Unix socket in a volume of its own in memory, `fleet-web-socket`, and not through a network. Its path is fixed in `compose.yaml`, so it is no new setting of the machine. Only `GET /healthz` passes. With a `compose.yaml` from before it, the heartbeat is sent without the question and the card in Settings > Integrations says so | The containers are on separate networks on purpose: whatever joins the one of the worker can be root on every server. In the data folder the socket could take the last block of a full disk from SQLite, and `web` crashed at every start. A weaker check that is shown is better than an alarm that never ends |
 | 801 | Before each heartbeat the worker asks the web app once, for at most 5 seconds. Without a good answer no signal is sent and the run fails with the reason. No second try, and no message through Fleet's own channels | The owner wants the alarm also when Fleet cannot be opened. With 5 minutes of grace time the alarm needs about six misses in a row, and a restart of the machine, a removed socket or `fleet restore` cost one each when measured. The price: who chooses a longer interval needs a grace time longer than it. The external service is the alarm |
+| 807 | The store of a log server takes lines up to the end of tomorrow (UTC), and not 2 days ahead: `-futureRetention=1d` | VictoriaLogs v1.57.0 never deletes its two newest days, and takes no lines for a day that it deleted. With two days after today and a full limit it deletes today. Less than one day is not possible: the store raises it to 24 hours. Seen in its source and with the real program |
+| 808 | A line from later than tomorrow is lost, and counted. All others are kept with the time that they claim. Only syslog gets the time of its arrival | Nothing on the way can change the time in the native protocol, and a program of our own in front of the store would be one more that every line depends on. The machine gets a warning, and the page shows both numbers |
+| 809 | A restart of the store is the whole repair for days from the future, by a timer each hour, and only while the clock is synchronized | The store deletes such days itself at each start, so no program of Fleet deletes logs |
+| 810 | A log server that is away, just back or stores nothing is no witness, and the other one decides alone. Replaces the first part of 662: a server with trouble made the check unknown for every machine | That is what the second log server is for. Each server still has its own difference, so a machine that reaches only one of two is found |
+| 811 | A log server with failures over an hour without a calm hour between them is critical, as the same finding as one that does not answer. A store that discards the lines of today is critical at once | Critical ones are sent at once and once. A warning waits for the daily summary. A calm hour, because Fleet looks every 5 minutes and a server that comes and goes is often up at two or three looks in a row |
+| 812 | The task `log_silence` does not fail when no log server responds | It did its work: each check says why it is unknown, and the log server has the finding |

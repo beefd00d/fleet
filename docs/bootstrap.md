@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.96.0 |
+| Version | 0.97.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:28 CST |
 
 Everything that changes how a machine is set up lives in `bootstrap/`. It uses nothing from the rest of
 the repository.
@@ -940,7 +940,7 @@ containers (journald log driver), services ─► journal ─► systemd-journal
 | The journal deletes lines that were not sent, while `vlagent` or the upload is stopped | The upload goes on with the next line that is there | `check` runs before the upload starts. Each line of the journal has a number, and a number that is missing is a loss |
 | `systemd-journal-upload` cannot save its place on a full disk | It ends, starts again after 5 seconds and sends everything since the last place once more, for as long as the disk is full | The place is in memory, under `/run`. `keep` copies it to the disk every 5 minutes and when the upload ends, over the old copy, which needs no space. `check` puts it back after a start of the machine. A damaged place gives way to the copy. When both are damaged, the whole journal is sent again and the owner is told that lines may be missing. Root follows no link in that folder, because it belongs to the user of the upload. Lines can still arrive many times then, because `vlagent` itself ends on a full disk (`KNOWN_ISSUES.md` 525) |
 | The disk was full, and has space again | journald goes on in memory, where only some minutes of lines have room, until it starts again. Measured: after an hour the journal had nothing older than 12 minutes | `look` tells journald to go back to the disk, when that has 200 MB more than what is in memory. With less, journald would copy a part, go back to memory, and repeat that at every look. The lines that it copies can arrive twice |
-| The clock of the machine is wrong | The log servers throw away lines more than 2 days ahead or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
+| The clock of the machine is wrong | The log servers throw away lines from later than tomorrow (UTC) or older than 30 days, and say so to nobody | `look` compares the clock with the time in the answers of the log servers. A difference of more than an hour is told |
 
 - **`vlagent` has to start on a full disk too.** journald then keeps new lines only in memory, where noise pushes them out, and `vlagent` can still send them. So the sign of an orderly end is a file that each start deletes, which needs no space. Only with another list of servers does it wait for space, because what waits could be deleted. When the disk has no byte left `vlagent` itself ends in a panic, and journald cannot store lines. The file `disk-has-room` is then deleted, and a look that could not save is repeated every 30 seconds, so the loss is reported soon after there is space.
 - When the journal has already deleted lines that should be sent again, `journal_gap_at` is set, and the check `services_journal_upload` tells the owner.
@@ -987,6 +987,11 @@ machine that sends, `fleet_log_write_token_file` needs the second token alone. D
   starts it again every second. So the order of Tailscale does not matter, and no setting of the kernel is needed. After a new address on the tailnet, run the role again.
 - **Each unit refuses every address but those of the tailnet and the machine itself** (`IPAddressDeny`), the store also those of the tailnet. So a container of the machine gets no answer, also with a rule of the owner in UFW or with UFW turned off.
 - **The limit of the disk** is worked out once: 70% for logs, and no more logs when less than 5% or 1 GB is free. A later run keeps it unless the size of the disk changed by more than 5%.
+- **The limit does not hold within the two newest days,** which VictoriaLogs never deletes. They can grow until only 5% of the disk is free. Then it takes no more lines, and the machines keep them.
+- **Lines from the future cannot stop it** (`-futureRetention=1d`). When the disk limit is reached, VictoriaLogs deletes every day but the two newest. A deleted day takes no lines any more until the store restarts: it drops them, answers 200, and only its journal says "inactive per-day partition". Its default takes lines up to 2 days
+  ahead, so two days after today could exist, and then today was deleted. With `1d`, the least that it can do, only tomorrow can exist and today is always one of the two newest. Lines of later days are dropped and counted (`vl_rows_dropped_total{reason="too_big_timestamp"}`).
+- `fleet-log-days.timer` looks each hour, and 2 minutes after a start, for days later than tomorrow. They can be there when the clock of the log machine itself was ahead. It restarts the store, which deletes such days at each start. While the clock is not synchronized it changes nothing, because with a clock that is behind every day looks like one from the future.
+- **Syslog gets the time of its arrival,** and the time that the sender wrote stays in the field `timestamp`. The time of lines on port 9427 cannot be corrected on the way: the gateway sees only the request, and the path `/insert/native` of the store takes no setting for the time.
 - The store may use half of the memory, and 512 MB on a machine with less than 1 GB.
 - The units may do little else: no rights of root, no other files, and only the calls to the kernel that services need. **The store also needs `mincore`.** Without it the kernel ended it at the first line, and a proof that sends no line did not see that.
 - A second run changes nothing. Tested on Ubuntu 24.04 and Debian 13.

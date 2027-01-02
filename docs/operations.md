@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.55.0 |
+| Version | 0.56.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 20:55 CST |
+| Last modified | 2027-01-01 22:28 CST |
 
 How `bootstrap/` works is in `docs/bootstrap.md`, and why the update button is safe in `docs/security.md`.
 
@@ -247,7 +247,7 @@ The spec's
 - **The bell in the title bar** has the same messages, also without any address, and what this page has said since it was loaded. An entry with a finding that is open cannot be dismissed: fix it, or press **This is expected** on the page of the machine.
 - **Uptime** has the monitors. One message says that something is down and one that it works again. With only the central machine as a place, a fault of its own connection looks like an outage of every target: add a second place.
 - **Errors in logs** are counted every 5 minutes, once there are log servers. The dashboard has them for the last 24 hours, and the tab **Errors** of a machine shows the latest when you press the button. "Unknown" means that nobody could count, and "(old)" that the last rounds failed or that no new lines arrive: the tab says why.
-- **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, the finding is on the machine that it runs on.
+- **"The logs do not arrive"** names the log server that gets nothing. Look at `systemctl status vlagent systemd-journal-upload` on the machine. When the log server itself does not answer, comes and goes for an hour, or stores no lines, the finding is on the machine that it runs on.
 - **The heartbeat** in Settings > Integrations is the only thing that tells you when Fleet itself is down. It stops when the machine, the worker or the web app is down, and when the disk is full. Its grace time at the external service must be longer than an update of Fleet takes, so 5 minutes: no signal is sent from the start of the download until the 2 minutes of watching are over. With a slow connection, or when the update is undone, that can take longer, and the alarm comes although nothing is wrong. It ends with the next signal.
 - **"May not have arrived"** beside a message: the receiver took the connection and gave no answer, or Fleet was killed meanwhile. Fleet does not send it again, because it could arrive twice. A critical one is named in the next daily summary.
 - **"Gave up"**: Fleet tried for 24 hours at an address that did not take the message. The text below names it, and another address can have the message. What is still wrong is in the next daily summary.
@@ -493,6 +493,7 @@ Two machines with the role `log` keep the logs of all machines, each a full copy
 |---|---|
 | A log server is away | On it: `systemctl status 'fleet-log-*'`, then `journalctl -u fleet-log-store -u fleet-log-gateway -n 50`. "Tailscale does not have the address" means what it says, and only the reader of syslog says it. What waits arrives afterwards by itself |
 | A log server takes no more logs | Less than 5% of its disk is free. Free some space. The machines keep the lines until then |
+| "The log server on this machine discards new lines" | `journalctl -u fleet-log-store \| grep inactive` shows it. `sudo systemctl restart fleet-log-store`, and if the store was set up before this finding existed, **Install again** in **Settings > Integrations**. Lines that were discarded meanwhile are only on the other log server |
 | "... of logs never got to ..." or "... refused logs for good" in **Checks** | The buffer was full, or something else than the log server answered. The other log server may have the lines. The finding goes after 7 days |
 | A machine sends nothing | On it: `journalctl -u vlagent -u systemd-journal-upload -n 50`, and `sudo curl -s --unix-socket /run/vlagent/http.sock http://vlagent/metrics | grep pending_data` shows what waits |
 
