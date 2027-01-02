@@ -97,7 +97,7 @@ function readSshPort({ audit, machine }: Subject): number | undefined {
 }
 
 /**
- * The lockdown of the central machine, which no job does, so the mark on the machine is the evidence. It covers only Fleet's own rules for
+ * The lockdown of the Fleet host, which no job does, so the mark on the machine is the evidence. It covers only Fleet's own rules for
  * public SSH that are gone, as Fleet knows them: a mark that somebody forged can hide that SSH was closed, and nothing that opens.
  */
 function listLockdownOfInstaller(transaction: Transaction, subject: Subject): OwnChange[] {
