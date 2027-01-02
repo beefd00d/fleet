@@ -23,7 +23,7 @@ const sealedFilesOf = (certificateId: string): SealedAccess<CertificateFiles> =>
   defineSealedAccess({
     directoryIn: certificatesDirectoryIn,
     fileName: idSchema.parse(certificateId),
-    label: 'The private key of a certificate',
+    label: `The private key of the certificate ${certificateId}`,
     schema: certificateFilesSchema,
   });
 
@@ -36,7 +36,8 @@ function isPair({ certificate, privateKey }: CertificateFiles): boolean {
 }
 
 /**
- * Takes the place of the earlier ones, and `saveRest` saves what the database has to know about them in the same step. Refuses a key that
+ * Takes the place of the earlier ones. `saveRest` saves what the database has to know about them, right before the new file gets its name: if
+ * that last step fails, the database has the new certificate and the file the old one, so compare them before a delivery. Refuses a key that
  * belongs to another certificate, because Dokploy takes such a pair without a word and the site then shows a certificate error.
  */
 export function saveCertificateFiles(

@@ -17,6 +17,7 @@ type Call =
   | 'renewal-info';
 
 interface Authorization {
+  accountId: string;
   /** Without the star of a wildcard. */
   name: string;
   isWildcard: boolean;
@@ -27,8 +28,16 @@ interface Order {
   accountId: string;
   names: string[];
   authorizations: number[];
+  /** The renewal ID of the certificate that this one is for. */
+  replaces: string | undefined;
   status: 'pending' | 'processing' | 'valid';
   certificate: string | null;
+}
+interface Answer {
+  status?: number;
+  location?: string;
+  retryAfter?: string;
+  body: unknown;
 }
 interface SignedRequest {
   protected: { alg: string; nonce: string; url: string; jwk?: JsonWebKey; kid?: string };
@@ -67,6 +76,8 @@ const thumbprintOf = ({ kty, crv, x, y, e, n }: JsonWebKey) =>
 export async function startFakeAcme(readText: (name: string) => string[]) {
   const authority = createTestAuthority();
   const accounts = new Map<string, JsonWebKey>();
+  /** By the renewal IDs of certificates that an order has replaced. */
+  const replaced = new Set<string>();
   const authorizations: Authorization[] = [];
   const orders: Order[] = [];
   const nonces = new Set<string>();
@@ -122,6 +133,7 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
       identifiers: order.names.map((value) => ({ type: 'dns', value })),
       authorizations: order.authorizations.map((authorizationId) => linkTo('authorization', authorizationId)),
       finalize: linkTo('finalize', id),
+      ...(order.replaces && { replaces: order.replaces }),
       ...(order.status === 'valid' && { certificate: linkTo('certificate', id) }),
     };
   };
@@ -148,19 +160,37 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
     authorization.status = expected && values.includes(expected) ? 'valid' : 'invalid';
   }
 
-  function addOrder(names: string[], accountId: string): Order {
+  const isKnownCertificate = (renewalId: string) =>
+    state.certificates.some((certificate) => renewalIdOf(certificate) === renewalId);
+
+  function addOrder(names: string[], accountId: string, replaces: string | undefined): Order {
+    const redundant = names.find((name) => !name.startsWith('*.') && names.includes(name.replace(/^[^.]+/, '*')));
+    if (redundant) {
+      throw new AcmeProblem(
+        'malformed',
+        `Domain name "${redundant}" is redundant with a wildcard domain in the same request`,
+      );
+    }
+    if (replaces !== undefined) {
+      if (!isKnownCertificate(replaces))
+        throw new AcmeProblem('malformed', 'The replaced certificate was not found', 404);
+      if (replaced.has(replaces))
+        throw new AcmeProblem('alreadyReplaced', 'This certificate was replaced already', 409);
+      replaced.add(replaces);
+    }
     const wanted = names.map((identifier) => {
       const name = identifier.replace(/^\*\./, '');
       const isWildcard = name !== identifier;
-      const isSame = (known: Authorization) => known.name === name && known.isWildcard === isWildcard;
+      const isSame = (known: Authorization) =>
+        known.accountId === accountId && known.name === name && known.isWildcard === isWildcard;
       const proved = state.remembersProofs
         ? authorizations.findIndex((known) => isSame(known) && known.status === 'valid')
         : -1;
       if (proved !== -1) return proved;
       const token = sha256(`token ${authorizations.length}`);
-      return authorizations.push({ name, isWildcard, token, status: 'pending' }) - 1;
+      return authorizations.push({ accountId, name, isWildcard, token, status: 'pending' }) - 1;
     });
-    const order: Order = { accountId, names, authorizations: wanted, status: 'pending', certificate: null };
+    const order: Order = { accountId, names, authorizations: wanted, replaces, status: 'pending', certificate: null };
     orders.push(order);
     return order;
   }
@@ -185,19 +215,28 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
     if (call === 'account') {
       if (!head.jwk) throw new AcmeProblem('malformed', 'A new account needs its key');
       const isNew = !accounts.has(accountId);
+      if (isNew && payload?.onlyReturnExisting)
+        throw new AcmeProblem('accountDoesNotExist', 'There is no such account');
+      if (isNew && !payload?.termsOfServiceAgreed) {
+        throw new AcmeProblem('userActionRequired', 'The terms of service must be agreed to', 403);
+      }
       accounts.set(accountId, head.jwk);
       return { status: isNew ? 201 : 200, location: accountId, body: { status: 'valid' } };
     }
     if (call === 'new-order') {
-      const { identifiers } = payload as { identifiers: { value: string }[] };
+      const { identifiers, replaces } = payload as { identifiers: { value: string }[]; replaces?: string };
       const order = addOrder(
         identifiers.map(({ value }) => value),
         accountId,
+        replaces,
       );
       return { status: 201, location: linkTo('order', orders.length - 1), body: describeOrder(order) };
     }
     if (call === 'authorization' || call === 'challenge') {
       const authorization = readAt(authorizations, id);
+      if (authorization.accountId !== accountId) {
+        throw new AcmeProblem('unauthorized', 'This is the authorization of another account', 403);
+      }
       const isStart = call === 'challenge' && payload !== null && authorization.status === 'pending';
       if (isStart) authorization.status = 'processing';
       else look(authorization, accountId);
@@ -213,11 +252,14 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
       throw new AcmeProblem('unauthorized', 'This is the order of another account', 403);
     if (call === 'certificate') return { body: order.certificate ?? '' };
     if (call === 'finalize') finalize(order, String(payload?.csr));
-    else if (order.status === 'processing') order.status = 'valid';
+    else {
+      for (const wanted of order.authorizations) look(readAt(authorizations, String(wanted)), accountId);
+      if (order.status === 'processing') order.status = 'valid';
+    }
     return { location: linkTo('order', id), body: describeOrder(order) };
   }
 
-  function answer(call: Call, id: string, body: string): { status?: number; location?: string; body: unknown } {
+  function answer(call: Call, id: string, body: string): Answer {
     if (call === 'directory') {
       const links = { newNonce: 'nonce', newAccount: 'account', newOrder: 'new-order' } as const;
       const addresses = Object.entries(links).map(([name, linked]) => [name, linkTo(linked)]);
@@ -231,9 +273,9 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
     }
     if (call === 'nonce') return { body: '' };
     if (call === 'renewal-info') {
-      const isKnown = state.certificates.some((certificate) => renewalIdOf(certificate) === id);
-      if (!isKnown || !state.renewalWindow) throw new AcmeProblem('malformed', 'Certificate not found', 404);
-      return { body: { suggestedWindow: state.renewalWindow } };
+      if (!isKnownCertificate(id) || !state.renewalWindow)
+        throw new AcmeProblem('malformed', 'Certificate not found', 404);
+      return { retryAfter: '21600', body: { suggestedWindow: state.renewalWindow } };
     }
     return answerSigned(call, id, readSigned(body, linkTo(call, id)));
   }
@@ -248,7 +290,8 @@ export async function startFakeAcme(readText: (name: string) => string[]) {
     try {
       const problem = state.problems.get(call);
       if (problem) throw problem;
-      const { status = 200, location, body } = answer(call, id, sent);
+      const { status = 200, location, retryAfter, body } = answer(call, id, sent);
+      if (retryAfter) response.setHeader('retry-after', retryAfter);
       if (location) response.setHeader('location', location);
       const isText = typeof body === 'string';
       response.writeHead(status, { 'content-type': isText ? 'application/pem-certificate-chain' : 'application/json' });

@@ -281,7 +281,7 @@ tests, names that start with `fleet-test-`, and addresses for documentation, and
 
 - `tests/testCertificates.ts` is an authority made with `openssl` for each run. `makeFiles(names, days)` gives a certificate with its key, and `authorityCertificate` is what a client has to trust. Every certificate starts now: to see an old one, move the clock of the test.
 - `tests/fakeAcme.ts` plays Let's Encrypt. It checks signatures, nonces and the names in the request, and looks for the TXT record through the function that a test gives it, such as one that reads `records` of `fakePorkbun.ts`. A test sets `days`, `renewalWindow`, `remembersProofs` and `problems`
-  (`tooManyCertificates` is the limit of Let's Encrypt), and reads `calls`. Point `FLEET_ACME_DIRECTORY` to its `directory`. Its answers were compared with those of Pebble 2.8.0. It only knows keys on the curve P-256.
+  (`tooManyCertificates` is the limit of Let's Encrypt), and reads `calls`. Point `FLEET_ACME_DIRECTORY` to its `directory`. Its answers were compared with those of Pebble 2.8.0. It knows account keys of RSA and on the curve P-256. Like Let's Encrypt, and unlike Pebble, it refuses a name beside a wildcard that covers it.
 - `addDokployCertificates` in `tests/fakeDokployCertificates.ts` lets a stand-in for Dokploy keep certificates: what it has in its database and what is in the files of each server, which differ after an error.
 
 ### The images

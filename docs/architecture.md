@@ -1367,6 +1367,8 @@ Fleet does not get, deliver or show a certificate yet. What exists is what the t
 - **The steps, tasks and judges of these keys are stand-ins** (`isNotBuilt`, `notBuiltTask`, `isNotJudged`). Nothing starts the jobs, the tasks have `isBuilt: false`, and the checks apply to no machine. Each stand-in is in the file of its package, so no package has to change a list of another one.
   The last package removes the three functions.
 - **Save only through `saveCertificateFiles`.** It refuses a key that does not belong to the certificate. Dokploy and Traefik say nothing about such a pair, and every visitor then sees a certificate error.
+- **The fingerprint in the database can be newer than the file.** `saveRest` runs right before the new file gets its name. When the worker stops or the disk fails between the two, the new key is lost. So 4b-2 compares the file with `certificate.fingerprint` before it delivers, and 4b-1 then gets a new certificate.
+- `jobTypesToCome` in `src/shared/jobs.ts` keeps the three jobs out of the filter under Diagnostics. Each package takes its own job off the list.
 - **The setting counts for the next certificate.** One that exists keeps its issuer until it is renewed. Whoever builds the form has to say that browsers refuse the certificates of staging.
 - `FLEET_ACME_DIRECTORY` is for tests only and replaces the addresses of both services.
 

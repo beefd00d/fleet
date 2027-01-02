@@ -47,6 +47,7 @@ What was learned about the library `acme-client` 5.4.0, which the spec names and
 - **It cannot ask when to renew** (ARI, RFC 9773). Both directories have `renewalInfo`: ask `<that address>/<key ID of the authority>.<serial number>`, both in base64url, without a signature. `renewalIdOf` in `tests/testCertificates.ts` makes that name. The answer has `suggestedWindow` with `start` and `end`, and `retry-after` in seconds.
 - **It repeats a request up to 5 times by itself after 429 and after an error of the server,** and waits as long as `retry-after` says, which can be hours. `acme.axios.defaults.acmeSettings.retryMaxAttempts = 0` turns that off, for the whole process.
 - A name and its wildcard are two proofs at the same `_acme-challenge` name with two values. The authorization of a wildcard has the name without the star, and `wildcard: true`.
+- Let's Encrypt refuses an order with a name and a wildcard that covers it, such as `shop.example.dev` with `*.example.dev`. Known from its forum, not tried. Pebble accepts it.
 - After `finalize` an order is `processing` first. The certificate comes with the one of the authority behind it, in PEM.
 
 ## Webhook, ntfy and Discord

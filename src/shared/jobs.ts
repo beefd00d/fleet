@@ -162,6 +162,9 @@ export const jobStepKeys = {
 
 /** The jobs about domains. They belong to no machine and need no login. */
 const domainJobTypes = ['read_domains', 'check_service', 'change_records', 'point_name'] as const satisfies JobType[];
+/** Nothing starts these yet, so nobody can choose them. */
+export const jobTypesToCome: readonly JobType[] = ['issue_certificate', 'deliver_certificate', 'protect_private_name'];
+
 export const isDomainJob = (type: string) => (domainJobTypes as readonly string[]).includes(type);
 
 /** The only job that changes a TrueNAS system. Every other one refuses such a machine. */

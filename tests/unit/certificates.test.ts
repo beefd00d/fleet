@@ -208,8 +208,43 @@ describe("the stand-in for Let's Encrypt", () => {
     service.state.renewalWindow = renewalWindow;
     const { renewalInfo } = await readLinks();
     const answer = await fetch(`${renewalInfo}/${renewalIdOf(files.certificate)}`);
+    expect(answer.headers.get('retry-after')).toBe('21600');
     expect(await answer.json()).toEqual(JSON.parse(JSON.stringify({ suggestedWindow: renewalWindow })));
     expect((await fetch(`${renewalInfo}/other`)).status).toBe(404);
+  });
+
+  it('is as strict as the real one about accounts, names and what an order replaces', async () => {
+    const newClient = async () =>
+      new acme.Client({ directoryUrl: service.directory, accountKey: await acme.crypto.createPrivateEcdsaKey() });
+    const [client, other] = [await newClient(), await newClient()];
+    await expect(client.createAccount({ onlyReturnExisting: true })).rejects.toThrow('no such account');
+    await expect(client.createAccount()).rejects.toThrow('terms of service');
+    for (const each of [client, other]) await each.createAccount({ termsOfServiceAgreed: true });
+    const wanted = (values: string[], replaces?: string) => ({
+      identifiers: values.map((value) => ({ type: 'dns', value })),
+      ...(replaces && { replaces }),
+    });
+    await expect(client.createOrder(wanted(['shop.example.dev', '*.example.dev']))).rejects.toThrow('redundant');
+
+    service.state.remembersProofs = true;
+    const placed = await client.createOrder(wanted(['shop.example.dev']));
+    const [authorization] = await client.getAuthorizations(placed);
+    const [challenge] = authorization?.challenges ?? [];
+    if (!challenge) throw new Error('There is no challenge');
+    const content = await client.getChallengeKeyAuthorization(challenge);
+    porkbun.records.push({ id: '1', name: '_acme-challenge.shop.example.dev', type: 'TXT', content, ttl: '600' });
+    await client.completeChallenge(challenge);
+    // Without a look at the challenge.
+    expect((await client.getOrder(placed)).status).toBe('ready');
+    expect((await client.createOrder(wanted(['shop.example.dev']))).status).toBe('ready');
+    expect((await other.createOrder(wanted(['shop.example.dev']))).status).toBe('pending');
+
+    const signed = authority.makeFiles(['shop.example.dev']).certificate;
+    service.state.certificates.push(signed);
+    const renewal = wanted(['shop.example.dev'], renewalIdOf(signed));
+    expect(await client.createOrder(renewal)).toMatchObject({ replaces: renewalIdOf(signed) });
+    await expect(client.createOrder(renewal)).rejects.toThrow('replaced already');
+    await expect(client.createOrder(wanted(['shop.example.dev'], 'other'))).rejects.toThrow('not found');
   });
 
   it('refuses a name that was not proved', async () => {
