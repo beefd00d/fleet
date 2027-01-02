@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.124.0 |
+| Version | 0.125.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:59 CST |
+| Last modified | 2027-01-01 20:09 CST |
 
 ## The web app
 
@@ -129,7 +129,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/planRecords.test.ts` | Which records in DNS are made, changed and left alone |
 | `tests/unit/proxmox.test.ts` | Guests and storage of a node: new, gone, replaced, removed. Its job and the look every 5 minutes are in `setUpMachine.test.ts` |
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
-| `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, replaced or blocked, and that its address is nowhere in errors, events or pages |
+| `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, blocked, or replaced also in the moment after it was made, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
 | `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |

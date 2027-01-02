@@ -41,6 +41,8 @@ export function askWebApp(socketFile: string, signal: AbortSignal): Promise<stri
       response.once('error', endWithoutAnswer);
     });
     request.on('error', endWithoutAnswer);
+    // An answer that switches the protocol (101) ends with this event alone.
+    request.once('close', endWithoutAnswer);
     request.end();
   });
 }

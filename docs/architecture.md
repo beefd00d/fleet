@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.128.0 |
+| Version | 0.129.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-01 19:59 CST |
+| Last modified | 2027-01-01 20:21 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1241,8 +1241,8 @@ Two things: the heartbeat, which tells the owner when Fleet itself is down, and 
 
 **The heartbeat.** `sendHeartbeat.ts` asks the address of the owner once a minute, after a write to the database and a good answer of `web`. So it stops too when the worker hangs, the disk is full, or `web` is down or hangs.
 
-- **The question to `web`** is `GET /healthz` through the Unix socket `/socket/web.sock` (`askWebApp.ts`), because the two containers share no network: see "The worker asks the web app" in `docs/security.md`. The folder is the volume `fleet-socket` of `compose.yaml`, in memory. It is not in the data folder, because on a full disk a new file there can take the last block that SQLite needs, and `web` then crashes at every start.
-- **`listenForWorker.ts` opens the socket** and passes `GET /healthz` to the same handler as the port, in `src/web/main.ts` and for `pnpm dev` in `vite.config.ts`. Every other request is refused before the app sees it, most with 404. A connection that stays silent or does not finish its request is closed within about 10 seconds. Every 10 seconds it compares the file with the one it made, and makes it again when it was removed or replaced.
+- **The question to `web`** is `GET /healthz` through the Unix socket `/socket/web.sock` (`askWebApp.ts`), because the two containers share no network: see "The worker asks the web app" in `docs/security.md`. The folder is the volume `fleet-web-socket` of `compose.yaml`, in memory. It is not in the data folder, because on a full disk a new file there can take the last block that SQLite needs, and `web` then crashes at every start.
+- **`listenForWorker.ts` opens the socket** and passes `GET /healthz` to the same handler as the port, in `src/web/main.ts` and for `pnpm dev` in `vite.config.ts`. Every other request is refused before the app sees it, most with 404. A connection that stays silent or does not finish its request is closed within about 10 seconds. Every 10 seconds, and right after it made the file, `web` asks for a random path through the file and looks whether that request arrives in its own process. If not, it logs a warning and makes the file again: at once, or at the next look when it had only just made it. Nothing about the file itself is trusted, because another process can replace it in the moment after it was made. The file is made as `web.sock.new` and renamed. A folder at the path is only logged: it has to be removed by hand. After `web` has stopped, its file stays behind, which does no harm.
 - **Without `FLEET_SOCKET_DIRECTORY`,** which means a `compose.yaml` from before it, the worker sends without the question, and the card in Settings > Integrations says so and names `install.sh`. A release brings its own `compose.yaml`, so this happens only where somebody replaced the images alone.
 - **A good answer** is 200 with `{"status":"ok"}` within 5 seconds. It shows that `web` takes requests, runs them through `src/start.ts` and reads a row from the database. It does not show that a page can be drawn, that `web` can write, or that anybody outside the machine reaches it.
 - **Otherwise the run fails** with "The web app did not respond, so no heartbeat was sent" or "The web app is not working (HTTP 503), so no heartbeat was sent", which is on Settings > Schedules and Integrations until a run succeeds. Diagnostics leaves out all tasks that ask a service. Getting started shows it as "Last signal not sent" and not as "Not working", because the ping URL is in order. The reason of a 503 is in the log of `web`.

@@ -91,9 +91,11 @@ networks:
 volumes:
   # The worker asks the web app here whether it works, because they share no network. In memory and not beside the database:
   # on a full disk a new file there can take the last block that SQLite needs. Only user 1000, which both run as, can open it.
+  # The number of files is limited too, because they use memory of the machine until both containers are gone.
+  # Docker keeps the old options of a volume that exists, without an error. Changed ones need a new name here.
   socket:
-    name: fleet-socket
+    name: fleet-web-socket
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: size=64k,mode=0700,uid=1000,gid=1000,nosuid,nodev,noexec
+      o: size=64k,nr_inodes=16,mode=0700,uid=1000,gid=1000,nosuid,nodev,noexec

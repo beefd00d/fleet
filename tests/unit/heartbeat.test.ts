@@ -1,4 +1,5 @@
 import {
+  linkSync,
   mkdirSync,
   readdirSync,
   readFileSync,
@@ -10,7 +11,7 @@ import {
 } from 'node:fs';
 import { createServer, type ServerResponse } from 'node:http';
 import { connect, type AddressInfo, type Socket } from 'node:net';
-import { dirname, join } from 'node:path';
+import { join } from 'node:path';
 import { beforeEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import type { Database } from '../../src/server/database/connection';
 import { describeKeys, readGettingStarted } from '../../src/server/setup/gettingStarted';
@@ -30,6 +31,17 @@ import { listenForWorker } from '../../src/web/listenForWorker';
 import { askWebApp } from '../../src/worker/uptime/askWebApp';
 import { sendHeartbeat } from '../../src/worker/uptime/sendHeartbeat';
 import { createDatabase, createTemporaryDirectory } from '../testDatabase';
+
+/** What another process does in the moment after the web app has put its file in place. */
+let afterRename: (() => void) | null = null;
+vi.mock('node:fs', async (load) => {
+  const fs = await load<typeof import('node:fs')>();
+  const renameAndMore: typeof fs.renameSync = (from, to) => {
+    fs.renameSync(from, to);
+    if (String(from).endsWith('.new')) afterRename?.();
+  };
+  return { ...fs, renameSync: renameAndMore };
+});
 
 const actor = 'owner@example.dev';
 const secretPart = 'd6e1f6a0-secret';
@@ -302,14 +314,34 @@ describe('the file through which the worker asks the web app', () => {
     });
   });
 
-  /** As another process that listens there. Not by its own path, because closing it would then remove the file. */
-  async function putForeignSocket() {
-    const foreign = createServer((_request, response) => void response.end('{"status":"ok"}'));
+  const warnings = () =>
+    log.mock.calls.filter((call: unknown[]) => JSON.stringify(call).includes('was removed or replaced')).length;
+
+  /** As another process that listens there, and can move its file over the one of the web app at any time. */
+  async function prepareForeignSocket(
+    say: (response: ServerResponse) => void = (response) => void response.end('{"status":"ok"}'),
+  ) {
+    const foreign = createServer((_request, response) => say(response));
     const elsewhere = `${socketFile}.foreign`;
     await new Promise<void>((resolve) => foreign.listen(elsewhere, resolve));
-    renameSync(elsewhere, socketFile);
-    return () => new Promise<void>((resolve) => foreign.close(() => resolve()));
+    const stop = () =>
+      new Promise<void>((resolve) => {
+        foreign.close(() => resolve());
+        foreign.closeAllConnections();
+      });
+    onTestFinished(stop);
+    const moveOver = () => {
+      linkSync(elsewhere, `${elsewhere}.link`);
+      renameSync(`${elsewhere}.link`, socketFile);
+    };
+    return { moveOver, stop };
   }
+  const expectOwnAnswer = () =>
+    vi.waitFor(async () => {
+      askedOfWeb = [];
+      await expect(isAnswering()).resolves.toBe(true);
+      expect(askedOfWeb).toEqual(['GET /healthz']);
+    });
 
   it('stays while it is its own, and no warning is logged', async () => {
     await startWeb();
@@ -347,15 +379,62 @@ describe('the file through which the worker asks the web app', () => {
     ['has ended and left its file', true],
   ])('is taken back from another process that %s', async (_case, hasEnded) => {
     await startWeb();
-    const stopForeign = await putForeignSocket();
-    if (hasEnded) await stopForeign();
-    else onTestFinished(stopForeign);
+    const foreign = await prepareForeignSocket();
+    foreign.moveOver();
+    if (hasEnded) await foreign.stop();
     look();
-    await vi.waitFor(async () => {
-      await expect(isAnswering()).resolves.toBe(true);
-      expect(askedOfWeb).not.toEqual([]);
-    });
-    expect(JSON.stringify(log.mock.calls)).toContain('was removed or replaced');
+    await expectOwnAnswer();
+    expect(warnings()).toBe(1);
+  });
+
+  it('is taken back from a process that replaces it in the moment after it was made', async () => {
+    const foreign = await prepareForeignSocket();
+    afterRename = foreign.moveOver;
+    onTestFinished(() => void (afterRename = null));
+    await startWeb();
+    // Found at once, and lost again at the first repair.
+    await vi.waitFor(() => expect(warnings()).toBe(1));
+    look();
+    await vi.waitFor(() => expect(warnings()).toBe(3));
+    afterRename = null;
+    look();
+    await expectOwnAnswer();
+    look();
+    await expectOwnAnswer();
+    expect(warnings()).toBe(4);
+  });
+
+  it('is taken back from a process that says nothing', async () => {
+    await startWeb();
+    const foreign = await prepareForeignSocket(() => undefined);
+    foreign.moveOver();
+    look();
+    await vi.waitFor(() => expect(warnings()).toBe(1), { timeout: 15_000 });
+    await expectOwnAnswer();
+  }, 30_000);
+
+  it('is taken back from a process that answers with a switch of the protocol', async () => {
+    await startWeb();
+    const foreign = await prepareForeignSocket(
+      (response) => void response.writeHead(101, { Connection: 'Upgrade', Upgrade: 'x' }).end(),
+    );
+    foreign.moveOver();
+    await expect(askWebApp(socketFile, neverAborted)).resolves.toBe('The web app did not respond');
+    look();
+    await expectOwnAnswer();
+    expect(warnings()).toBe(1);
+  });
+
+  it('stays when the web app was too busy to answer itself', async () => {
+    await startWeb();
+    await expectOwnAnswer();
+    const before = statSync(socketFile).ino;
+    look();
+    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5_500);
+    await expectOwnAnswer();
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    expect(statSync(socketFile).ino).toBe(before);
+    expect(log).not.toHaveBeenCalled();
   });
 
   it('does not end the web app when the file is a link to itself', async () => {
@@ -366,10 +445,10 @@ describe('the file through which the worker asks the web app', () => {
     await vi.waitFor(() => expect(isAnswering()).resolves.toBe(true));
   });
 
-  it('is gone after it was ended, and is not made again', async () => {
+  it('answers no more after it was ended, and is not made again', async () => {
     const stop = await startWeb();
     stop();
-    await vi.waitFor(() => expect(readdirSync(dirname(socketFile))).toEqual([]));
+    await vi.waitFor(() => expect(isAnswering()).resolves.toBe(false));
     look();
     expect(await isAnswering()).toBe(false);
   });
