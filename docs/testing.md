@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.137.0 |
+| Version | 0.138.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:25 CST |
+| Last modified | 2027-01-02 04:54 CST |
 
 ## The web app
 
@@ -184,6 +184,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/restartWindow.test.ts` | The restart window with a stand-in for `ssh`: a window over midnight, what refuses a restart and what it waits for, a machine that does not come back, a stop of the worker. On a real machine: `touch /var/run/reboot-required`, a full check, and a window that opens in a minute. After a run in the last days a changed window waits, so delete that row of `schedule_run`. Without `tailscaled` at the start the machine does not come back |
 | `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
 | `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |
+| `tests/unit/ownFirewallFiles.test.ts` | The files of UFW that Fleet knows as its own against the tasks and programs of all roles, and against the checksums that a real machine had |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault. "When what a finding is about is not there any more" takes away UFW, Docker and other parts for each check, and a new judge with `notThere` belongs in its list |
 | `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |

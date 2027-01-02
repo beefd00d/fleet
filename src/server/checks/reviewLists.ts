@@ -5,6 +5,7 @@ import { event, type checkResult, type expectedState } from '../database/schema'
 import { needsReview } from './checkActions';
 import { readActual, readExpected, type Actual, type ExpectedItem } from './compare';
 import { markOf } from './observation';
+import { sayFromOutside } from './findingText';
 import { isRuleOfUfw } from './orderOfRules';
 import { rootUser } from '../ssh/access';
 
@@ -149,11 +150,16 @@ export function readOrigins(rows: readonly ResultRow[], firstLogins: readonly st
 }
 
 export const describeReview = (
+  key: CheckKey,
   items: readonly Item[],
   describeOrigin: (item: Item) => string | null,
   isAfterSetup: boolean,
 ): NonNullable<ShownCheck['review']> => ({
-  lines: items.map((item) => ({ text: item.value, hint: describeOrigin(item), mark: markOfItem(item) })),
+  lines: items.map((item) => ({
+    text: sayFromOutside(key, item.value),
+    hint: describeOrigin(item),
+    mark: markOfItem(item),
+  })),
   mark: markOfList(items),
   isAfterSetup,
 });

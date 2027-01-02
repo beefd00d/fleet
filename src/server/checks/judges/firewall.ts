@@ -87,6 +87,8 @@ export const judgeFirewallDefaults: Judge = (subject) => {
   // With IPV6=no, UFW has no rules for IPv6 but blocks all of it, so only what the kernel does counts.
   const ipv6Policies = loaded?.ipv6?.policies;
   const isIpv6LeftOut = settings && typeof settings === 'object' && !settings.ipv6;
+  if (isIpv6LeftOut && loaded && !ipv6Policies)
+    evidence.addProblem('firewall.ufw_loaded: it does not say what the kernel does with IPv6');
   if (isIpv6LeftOut && ipv6Policies && !(isRefusing(ipv6Policies.input) && isRefusing(ipv6Policies.forward)))
     items.push(lets(leftOutDefault, 'IPv6 is left out', 'Everything over IPv6'));
   const families = Object.entries(loaded ?? {});

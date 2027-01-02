@@ -41,6 +41,9 @@
   - The **Overview** tab no longer says that SSH has not been checked over IPv6 after a check from outside did so.
   - With `IPV6=no` in UFW's settings, Fleet no longer says that everything over IPv6 is let in while the firewall blocks it.
   - After you change a firewall rule, the open **Firewall** tab shows the result without a reload.
+  - After an update, a new setup or **Prepare for Dokploy** no longer reports Fleet's own firewall files and ports 80 and 443 as a possible break-in.
+  - If a machine undoes a lockdown automatically because it was not confirmed, Fleet no longer calls its open SSH a possible break-in. This needs a setup with this version first.
+  - A machine that has just started no longer gets a warning that its clock may be wrong.
   - **Settings > Health limits** looks like the other settings pages.
   - The finding about port 22 now says when the SSH server there is the machine's own, and how to close the port.
   - After `install.sh` restarts the Fleet host, the **Hardware** tab no longer warns about that restart. Restarts from before this update can still show a warning for up to 7 days.

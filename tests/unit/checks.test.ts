@@ -7,7 +7,7 @@ import { acceptCheck, startFirewallChecks } from '../../src/server/checks/accept
 import { compare } from '../../src/server/checks/compare';
 import { judges } from '../../src/server/checks/judges';
 import { itemOfRule } from '../../src/server/checks/judges/firewall';
-import { fillTemplate, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
+import { fillTemplate, ownFirewallFiles, readFirewallTemplates } from '../../src/server/checks/ownFirewallFiles';
 import type { OutsideLook, Subject } from '../../src/server/checks/observation';
 import { listPortsThatAnswered } from '../../src/server/checks/portsThatAnswered';
 import { markOfList } from '../../src/server/checks/reviewLists';
@@ -41,7 +41,7 @@ import { saveLogServer } from '../../src/server/logServers/logServers';
 import { readMonitoring } from '../../src/server/machines/monitoring';
 import { parseWorkerSettings } from '../../src/server/settings';
 import { forgetRules } from '../../src/server/firewall/forgetRules';
-import { parseAudit, ufwRuleSchema, type CheckKey, type JobType, type JsonValue } from '../../src/shared';
+import { parseAudit, rejectedText, ufwRuleSchema, type CheckKey, type JobType, type JsonValue } from '../../src/shared';
 import { listMachineUpdates } from '../../src/server/updatesOfMachines/listMachineUpdates';
 import { createDatabase, createTemporaryDirectory, prepareMachines } from '../testDatabase';
 
@@ -181,6 +181,11 @@ const addRule = (added: ReturnType<typeof rule>) => {
   valueOf<{ ipv4: { rules: string[] } }>('firewall.ufw_loaded').ipv4.rules.push(
     `-A ufw-user-input -p tcp -m tcp --dport ${added.to_port} -j ACCEPT`,
   );
+};
+
+const readOwnFile = (name: string, { isLocked = true, isWeb = true } = {}) => {
+  const template = readFirewallTemplates('bootstrap').get(name) ?? '';
+  return fillTemplate(name, template, { isLocked, isWeb, isCentral: false }) ?? '';
 };
 
 describe('a machine that Fleet has set up', () => {
@@ -674,8 +679,7 @@ describe('a machine that Fleet has set up', () => {
   it('expects the file for a reload that a lockdown wrote, and no other content of it', () => {
     database.update(machine).set({ hosting: 'home' }).run();
     const answer = valueOf<{ other_files_sha256: object }>('firewall.ufw_rules');
-    const content = (isLocked: boolean) =>
-      fillTemplate(readFirewallTemplates('bootstrap').get('before.init') ?? '', { isLocked }) ?? '';
+    const content = (isLocked: boolean) => readOwnFile('before.init', { isLocked, isWeb: false });
     const setFile = (text: string) => {
       const hash = createHash('sha256').update(text).digest('hex');
       set('firewall.ufw_rules', {
@@ -688,10 +692,6 @@ describe('a machine that Fleet has set up', () => {
       set('recovery.lockdown', { ...valueOf<object>('recovery.lockdown'), locked_down: isLocked });
     expect(content(false)).toContain('--dports 22,5822 -j RETURN');
     expect(content(true)).not.toContain('5822');
-    const templates = readFirewallTemplates('bootstrap');
-    expect([...templates.keys()]).toEqual(['before.init', 'after.init']);
-    for (const template of templates.values()) expect(fillTemplate(template, { isLocked: true })).toMatch(/^#!/);
-    expect(fillTemplate('{{ something_new }}', { isLocked: true })).toBeNull();
     lock(false);
     setFile(content(false));
     expect(read('firewall_rules').differences).toEqual([]);
@@ -1641,6 +1641,88 @@ describe('a machine that Fleet made a server of Dokploy', () => {
     acceptAll();
   });
 
+  const setFiles = (files: Record<string, string>) => {
+    const answer = valueOf<{ other_files_sha256: object }>('firewall.ufw_rules');
+    const hashes = Object.fromEntries(
+      Object.entries(files).map(([name, text]) => [name, createHash('sha256').update(text).digest('hex')]),
+    );
+    set('firewall.ufw_rules', { ...answer, other_files_sha256: { ...answer.other_files_sha256, ...hashes } });
+  };
+  /** The files of the recording are those of 0.3.0. These are what the roles of this version make of them. */
+  const updateFiles = () => {
+    const { locked_down: isLocked } = valueOf<{ locked_down: boolean }>('recovery.lockdown');
+    setFiles(Object.fromEntries(ownFirewallFiles.map((name) => [name, readOwnFile(name, { isLocked })])));
+  };
+  const answerOutside = (family: 'ipv4' | 'ipv6', ...ports: number[]) => {
+    const address = family === 'ipv4' ? '192.0.2.7' : '2001:db8::7';
+    outside.answers.push(
+      ...ports.map((number) => ({ address, family, port: number, answer: 'open' as const, isSsh: false })),
+    );
+  };
+
+  it.each<JobType>(['set_up_machine', 'register_in_dokploy'])(
+    'has no finding after the update from 0.3.0, a connected Dokploy and %s',
+    (type) => {
+      const before = messages();
+      becomeServer();
+      register();
+      if (type === 'set_up_machine') updateFiles();
+      answerOutside('ipv4', 80, 443);
+      finishStep(type);
+      check();
+      expect(open()).toEqual([]);
+      check();
+      expect(open()).toEqual([]);
+      expect(messages()).toEqual(before);
+    },
+  );
+
+  it('still tells of another change in the same files and of another port after that', () => {
+    becomeServer();
+    register();
+    updateFiles();
+    setFiles({ 'after.rules': readOwnFile('after.rules').replace('COMMIT', '-A ufw-after-input -j ACCEPT\nCOMMIT') });
+    answerOutside('ipv4', 80, 8080);
+    finishStep('set_up_machine');
+    check();
+    expect(open().sort()).toEqual(['exposure_from_outside', 'firewall_rules']);
+    expect(read('exposure_from_outside').differences.map(({ found }) => found)).toEqual([
+      'Port 8080 responds from outside over IPv4',
+    ]);
+    expect(read('firewall_rules').differences.map(({ actual }) => actual)).toEqual([
+      expect.stringMatching(/^after\.rules: /),
+    ]);
+    expect(messages().at(-1)?.body).toContain('Someone may have broken in');
+    updateFiles();
+    check();
+    expect(open()).toEqual(['exposure_from_outside']);
+  });
+
+  it('expects the web ports also when the first look at an address comes long after the job', () => {
+    becomeServer();
+    register();
+    finishStep('register_in_dokploy');
+    check();
+    check();
+    answerOutside('ipv6', 80, 443);
+    check();
+    expect(open()).toEqual([]);
+  });
+
+  it.each([
+    ['another program has them', () => set('exposure.container_ports', { containers: [], services: [] })],
+    ['the machine may not answer there', () => void database.update(machine).set({ hosting: 'home' }).run()],
+    ['it was a finding before', () => check()],
+  ])('tells of the web ports when %s', (_when, change) => {
+    answerOutside('ipv6', 80, 443);
+    becomeServer();
+    change();
+    register();
+    finishStep('register_in_dokploy');
+    check();
+    expect(read('exposure_from_outside').differences).toHaveLength(2);
+  });
+
   it('does not ask about what the setup itself did for Dokploy', () => {
     becomeServer();
     register();
@@ -1935,14 +2017,43 @@ describe('what a setup found beside its own work', () => {
   it('accepts nothing when a line is not in the list, or the list changed meanwhile', () => {
     addUbuntu();
     check({ isSetUp: true });
-    const before = database.select().from(expectedState).all();
+    const state = () => [database.select().from(expectedState).all(), database.select().from(checkResult).all()];
+    const before = state();
     expect(save('accounts_logins', ['0'.repeat(64)])).toMatchObject({ ok: false });
+    expect(state()).toEqual(before);
     const mark = read('accounts_logins').review?.mark ?? '';
     removeUser('ubuntu');
     addUser('debian');
     check({ isSetUp: true });
+    const changed = state();
     expect(accept('accounts_logins', [mark])).toMatchObject({ ok: false });
-    expect(before.length).toBeGreaterThan(0);
+    expect(state()).toEqual(changed);
+  });
+
+  it('marks a finding as not expected when its line is unticked after its value changed', () => {
+    addUbuntu();
+    check({ isSetUp: true });
+    Object.assign(valueOf<{ name: string }[]>('accounts.login_users').find(({ name }) => name === 'ubuntu') ?? {}, {
+      password: 'locked',
+    });
+    check();
+    const rejected = () =>
+      database
+        .select()
+        .from(checkResult)
+        .where(eq(checkResult.checkKey, 'accounts_logins'))
+        .get()
+        ?.differences?.map(({ isRejected, meaning }) => [isRejected, meaning.split(rejectedText).length - 1]);
+    expect(rejected()).toEqual([[undefined, 0]]);
+    expect(
+      save(
+        'accounts_logins',
+        ofUbuntu('accounts_logins').map(({ mark }) => mark),
+      ),
+    ).toEqual({ ok: true });
+    expect(rejected()).toEqual([[true, 1]]);
+    check();
+    expect(rejected()).toEqual([[true, 1]]);
   });
 });
 
@@ -1973,6 +2084,63 @@ it('lets no job of Fleet make a rejected line expected again', () => {
   database.insert(jobStep).values({ jobId, key: 'dokploy', order: 1, status: 'succeeded' }).run();
   check();
   expect(read('ssh_keys').differences.map(({ actual }) => actual)).toEqual([line?.text]);
+});
+
+it.each([
+  'accounts_logins',
+  'ssh_keys',
+  'accounts_sudo',
+  'exposure_programs',
+  'exposure_containers',
+  'firewall_rules',
+] as const)('keeps a rejected line of %s a finding through a first setup', (key) => {
+  addUser('mallory');
+  set('exposure.container_ports', {
+    containers: [
+      {
+        container: 'web',
+        image: 'web',
+        address: '0.0.0.0',
+        protocol: 'tcp',
+        port: 8080,
+        container_port: 80,
+        scope: 'any',
+      },
+    ],
+    services: [],
+  });
+  check();
+  const { review } = read(key);
+  const line = review?.lines.at(-1);
+  const marks = { seen: [review?.mark ?? ''], unexpected: [line?.mark ?? ''] };
+  expect(acceptCheck(database, { machineId, checkKey: key, reason: 'x', ...marks }, 'a')).toEqual({ ok: true });
+  check({ isSetUp: true });
+  expect(read(key).differences.map(({ actual }) => actual)).toEqual([line?.text]);
+  expect(read(key).differences[0]?.meaning).toContain(rejectedText);
+  expect(read(key).review?.lines.map(({ text }) => text) ?? []).not.toContain(line?.text);
+});
+
+it('does not take a clock for wrong that had no time to synchronize since the start', () => {
+  const startedBefore = (seconds: number) =>
+    set('system.last_start', {
+      started_at: new Date(Date.parse(generatedAt) - seconds * 1000).toISOString().replace('.000', ''),
+    });
+  const { generated_at: generatedAt } = JSON.parse(recorded) as { generated_at: string };
+  set('services.clock', { synchronized: false });
+  startedBefore(18);
+  check();
+  expect(read('services_clock').differences).toEqual([]);
+  expect(read('services_clock').note).toContain('just started');
+  startedBefore(3600);
+  check();
+  expect(read('services_clock').differences).toHaveLength(1);
+  // A restart does not end what was found before.
+  startedBefore(18);
+  check();
+  expect(read('services_clock').differences).toHaveLength(1);
+  set('services.clock', { synchronized: true });
+  check();
+  expect(read('services_clock')).toMatchObject({ state: 'ok', differences: [], note: null });
 });
 
 it('keeps a rejected port open while nobody tries it from outside', () => {
@@ -2010,6 +2178,14 @@ describe('IPV6=no in the settings of UFW', () => {
       check();
       expect(values()).toEqual(['IPv6 is left out']);
     }
+  });
+
+  it('is not right while the machine does not say what the kernel does', () => {
+    leaveOut('DROP');
+    delete valueOf<{ ipv6?: object }>('firewall.ufw_loaded').ipv6;
+    check();
+    expect(read('firewall_defaults').state).not.toBe('ok');
+    expect(read('firewall_defaults').note).toContain('does not say what the kernel does with IPv6');
   });
 
   it('keeps the finding while nobody can read what is loaded', () => {
