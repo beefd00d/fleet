@@ -77,7 +77,8 @@ test('Fix it shows what it would do, and changes nothing when there is nothing t
   const finding = page
     .getByRole('list', { name: 'Not as expected' })
     .getByRole('listitem')
-    .filter({ hasText: 'mallory' })
+    // The setup of granite found this user too, which is a line to review there and no finding.
+    .filter({ hasText: 'Found: mallory' })
     .last();
   await finding.getByRole('button', { name: 'Fix it' }).click();
   const preview = page.getByRole('dialog');
