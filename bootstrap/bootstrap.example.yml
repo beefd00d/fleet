@@ -12,7 +12,7 @@ fleet_location: "nyc"
 # Gives the machine the full name atlas.example.dev in its /etc/hosts. Empty leaves that out.
 fleet_base_domain: "example.dev"
 fleet_timezone: "America/Chicago"
-# Role codes. Only app and prx open ports 80 and 443 to the internet. The central machine has [mgt].
+# Role codes. Only app and prx open ports 80 and 443 to the internet. The Fleet host has [mgt].
 fleet_roles: [app]
 # provider for a rented machine, home for one behind a home router.
 fleet_hosting: "provider"
@@ -82,14 +82,14 @@ fleet_log_write_token_file: ""
 # "write <token>", each with its own 32 or more letters and digits. Both log servers need the same two. The role copies them
 # to where only root can read them, so the file can be deleted afterwards. Later runs keep the log server up to date.
 fleet_log_server_token_file: ""
-# Where the Pulse agent reports to, such as https://pulse.example.ts.net. The central machine needs none.
+# Where the Pulse agent reports to, such as https://pulse.example.ts.net. The Fleet host needs none.
 fleet_pulse_url: ""
 # File on the machine that holds the token of its agent.
 fleet_pulse_token_file: ""
 # Dokploy's public SSH key, so that it can log in on fleet_ssh_port.
 fleet_dokploy_public_key: ""
 
-# --- Central machine only
+# --- Fleet host only
 
 # Apps that get a name of their own on the tailnet. Only pulse is possible. install.sh --pulse writes it here.
 fleet_tailnet_services: []

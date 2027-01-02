@@ -1,7 +1,7 @@
 ---
-# Sets up the central machine. The firewall role comes before dokploy_panel on purpose:
+# Sets up the Fleet host. The firewall role comes before dokploy_panel on purpose:
 # whoever opens a new panel first becomes its admin, so it must never be public, even for a moment.
-- name: Set up the central machine
+- name: Set up the Fleet host
   hosts: all
   become: true
   vars:

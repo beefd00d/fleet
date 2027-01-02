@@ -1,6 +1,6 @@
 ---
 # Port 22 stays, because Proxmox's own programs log in to other nodes there and take no other port. Fleet cannot use it
-# over the tailnet: the central machine drops that traffic from containers, see docs/security.md.
+# over the tailnet: the Fleet host drops that traffic from containers, see docs/security.md.
 - name: Read the ports of the SSH server
   ansible.builtin.command: sshd -T
   register: proxmox_users_sshd

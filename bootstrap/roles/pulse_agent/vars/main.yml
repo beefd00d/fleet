@@ -10,7 +10,7 @@ pulse_agent_download_address: >-
   pulse_agent_architectures[ansible_facts['architecture']] }}
 pulse_agent_program: /usr/local/bin/pulse-agent
 pulse_agent_folder: /etc/pulse-agent
-# On the central machine the role tailnet_services leaves both. A value in the settings comes first.
+# On the Fleet host the role tailnet_services leaves both. A value in the settings comes first.
 pulse_agent_saved: "{{ (ansible_facts['ansible_local'] | default({})).fleet_pulse | default({}, true) }}"
 pulse_agent_url: "{{ fleet_pulse_url | default(pulse_agent_saved.url | default(''), true) }}"
 # The question is skipped when not even a connection is possible, and then has no status.

@@ -2,9 +2,9 @@
 
 | | |
 |---|---|
-| Version | 0.137.0 |
+| Version | 0.138.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 00:25 CST |
+| Last modified | 2027-01-02 04:44 CST |
 
 ## The web app
 
@@ -132,7 +132,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/setupPlan.test.ts` | What the owner reads before a setup. That the job skips the same steps is in `setUpMachine.test.ts` |
 | `tests/unit/heartbeat.test.ts` | The signal: each answer of the external service, each answer of a web app that does not work, a socket that was removed, blocked, or replaced also in the moment after it was made, and that its address is nowhere in errors, events or pages |
 | `tests/unit/uptimeTargets.test.ts` | Which targets are refused, with hostile input. The script for other machines runs for real in the `bash` of this computer, against a server on loopback |
-| `tests/unit/uptimePlaces.test.ts` | The real place of the central machine against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
+| `tests/unit/uptimePlaces.test.ts` | The real place of the Fleet host against a server on loopback: redirects, each kind of target that a redirect may not lead to, and a fault of Fleet. Then the same answers and the same silent name servers, also for one address family, for it and for the real script, which must agree. A place that sends 4 MB in one line must not hold up the worker |
 | `tests/unit/uptimeRounds.test.ts` | Monitors from the first failure to the message: states, one place that fails, one message for a machine, pauses, changes, hours, and what the form offers. The places are stand-ins |
 | `tests/unit/dokploy.test.ts` | The client of Dokploy with `fakeDokploy.ts`, which plays its API with the recorded answers of a read-only and a full key in `tests/recorded/dokploy.json`: services and where they are, which key can change something, what is repeated, and a marked secret in every answer that must be nowhere afterwards |
 | `tests/unit/setUpMachine.test.ts`, "preparing a machine for Dokploy" | The step `dokploy` with `fakeDokployServers.ts`, which keeps its servers: twice, cut off after the server was added, a new address, two servers, another login, a setup that says it worked and did not, Dokploy that is down and a web port that is taken: the setup ends all the same |
@@ -159,7 +159,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/unit/ansible.test.ts`, `secrets.test.ts` | The inventory, the lines made from Ansible's events, locked files, what `hideSecrets` finds |
 | `tests/end-to-end/job.spec.ts` | Start a setup, follow it live, run again, cancel, a log that comes in parts. The test plays the worker |
 | `tests/end-to-end/setUpMachine.spec.ts` | The screens before a setup, on `machine-07` of `addManyMachines`: password, key, Tailscale SSH, home, changed fingerprint, a corrected address, refused logins. Also that the password is in no answer, log or file |
-| `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the central machine, and turning off the first login |
+| `tests/end-to-end/publicSsh.spec.ts` | Closing public SSH from the page, also at home and for the Fleet host, and turning off the first login |
 | `tests/end-to-end/proxmox.spec.ts` | Storage and guests on the page of a node, and the command with which one joins |
 | `tests/end-to-end/namesPreview.spec.ts` | The names in DNS that the review and a new identifier show |
 | `tests/unit/guides.test.ts` | The guides against the code: links and headings, labels of the screens, options of `install.sh`, commands, and one part for each scheduled task with its first schedule. For a change of documents only, run `pnpm lint`, this and `tests/unit/lockdown.test.ts`: the two tests compare some commands in `docs/operations.md`. Nothing else in `docs/` is compared with anything |
@@ -176,16 +176,16 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/settings.spec.ts`, `tests/unit/settingForms.test.ts` | On every page of Settings: nothing is saved by changing a control, **Save** is disabled until something differs, and no entry of the breadcrumb is a link. A form that is open on two pages |
 | `tests/unit/notificationPanel.test.ts`, `tests/end-to-end/notificationPanel.spec.ts` | The panel behind the bell: what is open, reading, dismissing and its refusal, **Fix it** with its preview, an error that stays for 10 seconds. The data is that of `firewall.spec.ts` (`firewallData.ts`). `expectReadableEntries` is called in the tests of every caller of `notify` |
 | `tests/end-to-end/schedules.spec.ts`, `notifications.spec.ts` | Both pages of Settings and the tab of a machine. The worker does not run there |
-| `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the central machine |
+| `tests/unit/readMachine.test.ts` | The audit without a job, with a stand-in for `ssh`: what is saved, that a failed login changes nothing, a job that starts meanwhile, the Fleet host |
 | `tests/unit/listMachineUpdates.test.ts`, `tests/end-to-end/updatesPage.spec.ts` | The page Updates: how urgent each state is, which machines are listed, filter, sorting, the count on the dashboard, and that 100 machines take under 500 ms |
 | `tests/unit/queriesPerPage.test.ts` | That the lists of the dashboard and of the page Updates, the page of all schedules, and the look at who follows the default of the automatic updates, make as many queries for 100 machines as for 10 |
 | `tests/unit/machineUpdates.test.ts`, `tests/end-to-end/machineUpdates.spec.ts` | The updates of machines: what the page says about an audit, support dates, the schedule, who is refused, and the jobs with a stand-in for `ssh`. The script that installs is not run by any test: try a change of it on a real machine |
 | `tests/unit/updateRun.test.ts` | Updates on several machines: the order, the 10 minutes after the first, what stops them, a stop of the worker, who is refused, and the rule about home gateways |
 | `tests/unit/restartWindow.test.ts` | The restart window with a stand-in for `ssh`: a window over midnight, what refuses a restart and what it waits for, a machine that does not come back, a stop of the worker. On a real machine: `touch /var/run/reboot-required`, a full check, and a window that opens in a minute. After a run in the last days a changed window waits, so delete that row of `schedule_run`. Without `tailscaled` at the start the machine does not come back |
-| `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the central machine, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
-| `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the central machine |
+| `tests/unit/fixes.test.ts` | What each finding is turned into, who is refused, the commands for the Fleet host, and the jobs with stand-ins for `ssh` and Ansible: the hash of the preview, the undo, a login that fails, a cut-off. It blocks `node:net`, so it can never ask a real port |
+| `tests/end-to-end/firewall.spec.ts` | The tab Firewall and **Fix it** on a computer and a phone: rules, ports, the form, the preview, refusals, the Fleet host |
 | `tests/unit/checks.test.ts` | The checks on the recorded audit, changed for each case: what is a finding, how loud, how often it is told, accepting, jobs, answers in part or none. Each case about a finding that must not end was once a fault. "When what a finding is about is not there any more" takes away UFW, Docker and other parts for each check, and a new judge with `notThere` belongs in its list |
-| `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the central machine, a machine that lies or fails, and `quick_check` |
+| `tests/unit/lookFromOutside.test.ts` | The look from outside with a stand-in for `ssh`: which ports, IPv6, the Fleet host, a machine that lies or fails, and `quick_check` |
 | `tests/end-to-end/checks.spec.ts` | The page Checks, the tab of a machine, accepting, and Settings > Checks, on a computer and a phone. The findings are made up by `addSampleChecks` |
 | `tests/unit/diagnostics.test.ts` | Settings > Diagnostics: median and 95%, periods and filters, what counts in no time, a second try of a job, why a task waited, and that a changed limit holds without a restart. How long the parts of a login take is in `readMachine.test.ts`. The speed with many rows has no test: the numbers in "Limits and measured times" in `docs/architecture.md` were measured by hand |
 | `tests/unit/diagnosticGraphs.test.ts` | The graphs of that page: the sums and their order, medians with a stuck run and with equal values, what runs at once at the edges of a part and of the period, jobs that pause, what is not known, and the axes. Their speed was measured by hand too |
@@ -194,7 +194,7 @@ The four projects share the server with the three machines, so a test that chang
 | `tests/end-to-end/firstRun.spec.ts` | From an empty database to the first new machine, and the panel "Getting started": where each line leads, a key that takes its line away, one that stops working, **Skip** and **Show skipped**, and no panel where all was done before. Which items are open is in `tests/unit/setup.test.ts` |
 | `tests/end-to-end/general.spec.ts` | Settings > General: saving the two limits, and an empty list of reserved names, which leaves nothing to do in "Getting started". Choosing the timezone is in `schedules.spec.ts` |
 | `tests/unit/hardware.test.ts` | The ten checks of the hardware, the counters, restarts, the message for the provider and when a self-test is refused, with hostile names of disks. One recorded and one made-up answer |
-| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the central one |
+| `tests/end-to-end/hardware.spec.ts` | The tab Hardware of a failing machine, of a virtual one and of the Fleet host |
 | `tests/unit/audit.test.ts` | The form of what `fleet-audit` says, on two recorded samples and a made-up one |
 | `tests/unit/iplocate.test.ts` | The key of iplocate.io, what is sent and what never is, the fallback after each failure, and that no lookup changes a provider |
 | `tests/unit/maxmind.test.ts` | The choice of the fallback database, the keys of MaxMind, the download of GeoLite2, and its license: age, deleting, and what is kept of it |
@@ -308,7 +308,7 @@ What else runs without a server, all of it also in `.github/workflows/ci.yml`:
 
 | Command | Covers |
 |---|---|
-| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the central machine's saved answer is renewed, so `ansible-playbook` must be in the `PATH` |
+| `python3 -m unittest discover bootstrap/roles/audit/tests` | The program `fleet-audit`. The class `Rehearsal` loads the lines in `loading.json` with the real UFW in a network namespace, on top of the files in `tests/ufw`, because those of a package differ between versions. It also takes away each thing that the trial needs. It is left out where `ufw` or the right to make one is missing. On Ubuntu 24.04 that needs `sudo`, as in `ci.yml`. `test_renew.py` runs the tasks that decide whether the Fleet host's saved answer is renewed, so `ansible-playbook` must be in the `PATH` |
 | `python3 -m unittest discover bootstrap/roles/benchmark/tests` | What is in the way of a benchmark, the forms of `fio`, `iperf3` and `openssl`, and the traffic limit. Measures nothing |
 | `python3 -m unittest discover bootstrap/roles/proxmox_firewall/tests` | The firewall rules of a Proxmox node, for made-up nodes. Ansible works out the real variables, so `ansible-playbook` must be in the `PATH`. Whether Proxmox accepts the rules shows only on a node |
 | `python3 -m unittest discover bootstrap/roles/firewall/tests` | The undo tool, in a namespace with its own `/etc` and `/var/lib` of a fixed size, and stand-ins for systemd, UFW, the clocks and Proxmox: a full disk, a damaged state, the deadline, the tries, a run that is stuck, programs and locks that hang, SSH settings that do not start, and which role may confirm. It shows nothing about the real firewall. Needs `unshare` for a normal user, or root |
@@ -434,7 +434,7 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
   the journal, `/etc`, `/var`, `/opt`, `/tmp`, the installer's output and its state folder. A wrong password must leave
   no more than one `authentication failure` in the journal and no `/opt/fleet-bootstrap`. Test Ubuntu 26.04 too, because
   it has sudo-rs. Press Ctrl-C at the question with bash 3.2: the terminal must show what is typed again.
-- **Other ports:** a new central machine with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
+- **Other ports:** a new Fleet host with `--fleet-ssh-port 5922`. Then change `fleet_ssh_port`, `fleet_app_serve_port` and
   `fleet_dokploy_panel_serve_port` in `/etc/fleet/bootstrap.yml` and run again. The installer must log in on the new port, and the old
   ones must be closed from outside and on the tailnet. The run after it: `changed=0`. Do both once more after `--lockdown`.
 - **A port that cannot work:** 22, 70000 and 8443 as `--fleet-ssh-port` and in the file. Both stop before "Copying bootstrap/". A
@@ -442,10 +442,10 @@ Test on Debian 13, Ubuntu 24.04 and Ubuntu 26.04. They differ in how SSH starts,
 - **A first login user that stays:** start as a user with sudo who is neither root nor the admin user. The end must name that user.
   Log in as the admin user, run the command it prints, and see that the first user is refused on every port, gets
   no shell with Tailscale SSH, and that the next run does not mention it. Keep a session of the admin user open meanwhile.
-- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a central machine must end with "Done".
+- **The Tailscale address:** the same command with `root@<tailscale-ip>` on a Fleet host must end with "Done".
 - **Preview:** `ansible-playbook -i hosts.yml machine.yml --check --diff` must reach the end on a new machine, on a finished one, and on
   one with Tailscale installed that has not joined or whose `tailscaled` is stopped. Only the finished one shows the rules of the firewall and Docker.
-- **Names in the containers:** a central machine at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
+- **Names in the containers:** a Fleet host at a provider that Tailscale does not recognize, such as on Proxmox, in a tailnet
   without a global nameserver. Once with `systemd-resolved`, which shows the fault, and once without it. Both must end with "Done", and
   `getent hosts ghcr.io` must work in the `worker` container. DigitalOcean cannot show this fault: see "Role: fleet_app" in
   `docs/bootstrap.md`.
@@ -500,8 +500,8 @@ before each test and compare them after it.
 
 Trigger the sabotage from a unit started with `systemd-run`, because a login may be what the test cuts off.
 
-**From the app,** with a central machine and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
-from the central machine:
+**From the app,** with a Fleet host and a second one that Fleet set up. Look at the ports from a third place, and at IPv6
+from the Fleet host:
 
 | Test | Expected |
 |---|---|
@@ -517,7 +517,7 @@ from the central machine:
 
 ### dokploy_panel, dokploy_remote and fleet_app
 
-Needs a central machine with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
+Needs a Fleet host with 4 GB and a second machine with 2 GB, both on the tailnet, with UFW, the `DOCKER-USER` rules
 and Docker in place. IPv6 is polled from the second machine if the workstation has none. In `bootstrap/`:
 
 ```
@@ -537,7 +537,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 | From a container on `dokploy-network`, open Fleet by container address, name, gateway and host address, with the owner's login in the header | No connection. A container on `fleet-private` connects and gets 401 |
 | From a container on `dokploy-network` and on the default bridge: `ssh-keyscan` a server on the tailnet, on IPv4 and IPv6. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine, and after `tailscale up` | No connection each time, and the drop rule in `iptables -t mangle -nvL fleet-tailnet` counts. From the machine itself it connects, as proof that the test works |
 | On a log machine and on another one, from `dokploy-network`, the default bridge and a network of your own: open 9427 of the log machine and send a line to 5514. Again after a restart of `tailscaled`, of Docker, of UFW and of the machine | No answer, and the line is not in the log server. From both machines themselves 9427 answers 401 and the line arrives. Look for the line: `nc` says "sent" too early. After a restart look first that the log server runs, or "no answer" proves nothing |
-| On the central machine the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` 22 and 9427 answer on IPv4, 5514 does not, and the exceptions in `fleet-tailnet` count |
+| On the Fleet host the same from `web`, and with `NET_ADMIN` and a forged address of `fleet-worker` | No connection. From `worker` 22 and 9427 answer on IPv4, 5514 does not, and the exceptions in `fleet-tailnet` count |
 | Restart both machines | All of the above still holds |
 | Register the second machine through the API and read `server.validate` | Docker, Swarm, network, Traefik and tools present, with the versions of the role |
 
@@ -545,7 +545,7 @@ ansible-playbook -i <inventory> machine.yml --tags dokploy_remote
 ### Releases, updates and backups
 
 The unit tests cover the decisions of the updater (`python3 -m unittest discover bootstrap/roles/fleet_app/tests`), and
-`pnpm test:e2e` plays the updater while a browser watches. The rest needs a central machine and a registry.
+`pnpm test:e2e` plays the updater while a browser watches. The rest needs a Fleet host and a registry.
 
 **A test release differs from a real one in this:** a key pair signs it instead of the workflow's certificate, there is no
 entry in Sigstore's public log, and the files come from a web server instead of GitHub. Set `fleet_releases_address`,
@@ -638,11 +638,11 @@ Done on 2026-12-31 with a virtual machine with Ubuntu 24.04 and the real worker.
 
 ### A home behind a gateway
 
-Three VMs with only outgoing internet are enough: the central machine, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
+Three VMs with only outgoing internet are enough: the Fleet host, a gateway, and a machine without Tailscale. A tunnel (VXLAN with fixed source ports, or UFW drops the answers) between the last two, with a bridge on each, is the
 home network. A router is a network namespace on the bridge of the gateway. A second gateway, with the same range on a bridge of its own and a namespace with its own `sshd`, is the second home.
 
 - **Never let Fleet ask the real public address of the test network.** Put a `tailscale` in `/usr/local/bin` of each gateway that answers `netcheck` with an address that one of the VMs holds, and passes on everything else.
-- **Capture on the central machine during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
+- **Capture on the Fleet host during all of it:** `tcpdump -i any tcp and net <range of the home>` must stay empty. Without `tcp`, the probes of `tailscaled` itself show up when the gateway is off.
 - Compare the fingerprint on the page with `ssh-keygen -lf` on the machine itself, in both homes.
 - Stop `tailscaled` on the gateway during "Update the system". The job must name the gateway, and **Run again** must finish it.
 - Make a new host key on the machine behind the gateway. The next check must refuse it before the login.
@@ -662,14 +662,14 @@ The installer of the ISO has no answer file: send its keys with `qm monitor` (`s
 
 ### Uptime monitors on real machines
 
-Four VMs: the central machine with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
+Four VMs: the Fleet host with the images of `web` and `worker`, two places, and a target that is only a `python3 -m http.server`. Private addresses are refused as targets, so give the VMs a second address from a public range that is no longer used, so that no other machine can be asked by mistake. Then, with a receiver of your own on one of the VMs for the messages (not a public service: a message can hold the names of your machines):
 
 - Save `dpkg-query -W` of every VM before, and compare at the end. Ubuntu updates itself meanwhile: `/var/log/apt/history.log` says who installed what.
 - Stop the service, and start it again. One message each, the first within 3 minutes.
 - A page with 500, a redirect to `http://169.254.169.254/`, a certificate that nobody signed: all down, and the target of the redirect is never asked.
 - Open the port of a monitor that expects it closed.
-- Drop the packets of one place at the target: `partial`. Then drop those of the central machine at that place: its results are `unknown` and the state follows the others. No message in either case.
-- Stop a website behind a redirect that only the central machine checks. The message must come.
+- Drop the packets of one place at the target: `partial`. Then drop those of the Fleet host at that place: its results are `unknown` and the state follows the others. No message in either case.
+- Stop a website behind a redirect that only the Fleet host checks. The message must come.
 - Take Fleet's key from a place and end its SSH sessions, then stop the service: one refused login in the log of the place, one event, and the message comes.
 - Give the VMs IPv6 addresses from `2001:db8::/64` and the name server an AAAA. Stop the website over IPv6, then let the name server give no answer for the AAAA only, then an error, then take the login from the place: one message, and the outage stays open. Let it say that there is no AAAA: it is over.
 - Drop port 53 on two places: both `unknown`, and no message. Let the name server of the target answer with an error: down.
@@ -687,7 +687,7 @@ Four VMs: the central machine with the images of `web` and `worker`, two places,
 
 - **Write fewer than 10,000 lines in 30 seconds from one service or login,** or journald refuses some before they can be sent. `journalctl _TRANSPORT=driver` says how many.
 - Repeat it with the log machine turned off, with `systemctl kill -s KILL vlagent` **more than a minute after the server went away**, and with a restart of the machine that sends. A kill in the first minute does not show the worst case. A log machine whose power is cut misses its last seconds (`KNOWN_ISSUES.md` 530).
-- Done on 2027-01-01 with the final role, an app machine and the central machine, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 124,000 lines each. One log server was stopped for 30 minutes. In between `vlagent` was killed on one sender and the other was restarted. Then the other log server lost its power for 95 seconds: 32 lines of one service were missing on it a minute later. 15 minutes later nothing was missing on either, and about half of all lines were there twice.
+- Done on 2027-01-01 with the final role, an app machine and the Fleet host, 5 lines a second and 3,000 at once every 90 seconds, each from a container and a service, about 124,000 lines each. One log server was stopped for 30 minutes. In between `vlagent` was killed on one sender and the other was restarted. Then the other log server lost its power for 95 seconds: 32 lines of one service were missing on it a minute later. 15 minutes later nothing was missing on either, and about half of all lines were there twice.
 - **Restart a machine that sends, and fill its disk once, before you compare.** Both found faults that a longer outage did not: an upload that could not read its place after a restart of the machine, and a journal that stayed in memory after the disk had space again.
 - **Both log machines without power at once** (`qm stop`, 2 seconds apart, while a machine writes 50 lines a second). Compare right after they are back, and again after the next two looks of `fleet-log-sign`. Done on 2027-01-01: 234 of 6,000 lines were on neither, and then none was missing on either.
 - **A journal that deletes lines that were not sent:** `SystemMaxUse=40M` and `RateLimitBurst=0` for journald, stop `vlagent`, write 150,000 lines, start it. `journal_gap_at` in the state must be from that moment. Done: about 110,000 were gone, and it was told a second later.

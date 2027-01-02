@@ -1,5 +1,5 @@
 ---
-# For another role that has one rule of its own on the central machine. firewall_commands is a list of lists, each with the name of the program.
+# For another role that has one rule of its own on the Fleet host. firewall_commands is a list of lists, each with the name of the program.
 # The role firewall does not know such a rule, and leaves it alone because of its comment.
 - name: Arm the automatic undo
   ansible.builtin.command: fleet-rollback arm {{ fleet_rollback_minutes }} firewall

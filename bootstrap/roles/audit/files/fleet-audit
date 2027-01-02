@@ -4696,7 +4696,7 @@ KERNEL_ENTRIES = ("_TRANSPORT=kernel", "SYSLOG_IDENTIFIER=kernel")
 MAXIMUM_GAPS = 10
 MAXIMUM_MESSAGE_GROUPS = 100
 MAXIMUM_MOUNTED = 1000
-# For the looks that a run on the central machine keeps for Fleet.
+# For the looks that a run on the Fleet host keeps for Fleet.
 MAXIMUM_SIZE_OF_LOOKS = 2000
 MAXIMUM_MESSAGE_LENGTH = 300
 # Written by bootstrap/remote/run.sh after a restart that the setup itself asked for.

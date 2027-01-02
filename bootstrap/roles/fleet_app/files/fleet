@@ -1,5 +1,5 @@
 #!/usr/bin/python3 -I
-"""Installs, updates, backs up and restores the Fleet app on the central machine. Needs only Python and Docker.
+"""Installs, updates, backs up and restores the Fleet app on the Fleet host. Needs only Python and Docker.
 
 fleet-updater.service runs it as root when the app asks for a version. The app is not trusted: see
 docs/security.md, "The update button". Only an owner on the machine can use the other commands.
@@ -105,9 +105,9 @@ SPARE_BYTES = 200 * MEGABYTE
 DATABASE_COPIES_OF_A_CHANGE = 3
 FIRST_IMAGES_BYTES = 1000 * MEGABYTE
 DISK_FULL_ERRORS = (errno.ENOSPC, errno.EDQUOT)
-# The words of Linux and Docker, of SQLite, and of the app.
+# The words of Linux and Docker, of SQLite, and of the app, which said "central machine" up to 0.3.0.
 DISK_FULL_PATTERN = re.compile(
-    "no space left on device|disk quota exceeded|database or disk is full|disk of the central machine is full", re.IGNORECASE,
+    "no space left on device|disk quota exceeded|database or disk is full|disk of the (?:Fleet host|central machine) is full", re.IGNORECASE,
 )
 DISK_FULL = "The disk of this machine is full. Free some space, then try again"
 # fleet-updater.service starts the program again when it ends with this.

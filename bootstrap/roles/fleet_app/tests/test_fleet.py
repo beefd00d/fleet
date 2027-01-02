@@ -1121,7 +1121,8 @@ class Room(unittest.TestCase):
     def test_recognizes_a_full_disk_in_the_answer_of_a_program(self):
         for text in (
             "Error response from daemon: mkdir /var/lib/docker/x: no space left on device", "database or disk is full",
-            "ENOSPC: no space left on device, copyfile", "The disk of the central machine is full, so nothing was saved.",
+            "ENOSPC: no space left on device, copyfile", "The disk of the Fleet host is full, so nothing was saved.",
+            "The disk of the central machine is full, so nothing was saved.",
         ):
             with self.assertRaises(fleet.DiskFullError):
                 fleet.run("sh", "-c", 'echo "$1" >&2; exit 1', "sh", text)
