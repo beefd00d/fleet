@@ -20,6 +20,7 @@ import {
   readMachineChecks,
 } from '../../src/server/checks/readChecks';
 import { saveRegistration } from '../../src/server/dokploy/registration';
+import { listOpenFindings } from '../../src/server/checks/openFindings';
 import { saveResults } from '../../src/server/checks/saveResults';
 import { readSubject } from '../../src/server/checks/subject';
 import type { Database } from '../../src/server/database/connection';
@@ -2207,9 +2208,13 @@ describe('what a setup found beside its own work', () => {
         ofUbuntu('accounts_logins').map(({ mark }) => mark),
       ),
     ).toEqual({ ok: true });
-    expect(rejected()).toEqual([[true, 1]]);
-    check();
-    expect(rejected()).toEqual([[true, 1]]);
+    for (let round = 0; round < 2; round += 1) {
+      expect(rejected()).toEqual([[true, 1]]);
+      // It is not what the setup found any more.
+      expect(read('accounts_logins').title).toBe('A new user can log in');
+      expect(read('accounts_logins').differences[0]?.meaning).toContain('Someone may have broken in');
+      check();
+    }
   });
 });
 
@@ -2246,6 +2251,7 @@ it('has words of its own for a rejected line, and warns again when it changes', 
   }
   expect(read('accounts_logins').differences[0]?.meaning).toContain('This user can log in');
   expect(listFindings(database, now).map(({ title }) => title)).toContain(rejectedTitle);
+  expect(listOpenFindings(database, machineId).map(({ title }) => title)).toContain(rejectedTitle);
   expect(messages()).toEqual([]);
   const setPassword = (password: string) => {
     const users = valueOf<{ name: string }[]>('accounts.login_users');

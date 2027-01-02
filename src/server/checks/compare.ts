@@ -96,6 +96,12 @@ const isNoWider = (now: Comparable, before: Comparable) => {
       (now.actual ?? '').split('; ').every((opening) => openings.includes(opening)))
   );
 };
+/** What is open to everybody keeps its value, because there a smaller source comes and goes by itself. */
+const hasLostSource = (key: CheckKey, now: ObservedItem, before: ExpectedItem) =>
+  key === 'ssh_public_ports' &&
+  !isOpenToInternet(before.value) &&
+  now.value !== before.value &&
+  isNoWider({ id: now.id, actual: now.value }, { id: before.id, actual: before.value });
 const isNoNews = (key: CheckKey, now: Comparable & WithHarm, before: Comparable & WithHarm) =>
   isSame(before, now) || isBetter(now, before) || (key === 'ssh_public_ports' && isNoWider(now, before));
 
@@ -206,7 +212,7 @@ export function compare(
   );
   // An accepted fault that got better must not cover it when it gets worse again.
   const lowerToNow = (entry: ExpectedItem): ExpectedItem => {
-    const better = items.find((item) => isBetter(item, entry));
+    const better = items.find((item) => isBetter(item, entry) || (problem === null && hasLostSource(key, item, entry)));
     return better ? { ...entry, ...toExpected(better) } : entry;
   };
   return {

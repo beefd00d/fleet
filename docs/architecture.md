@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.144.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 07:43 CST |
 
 `bootstrap/` stands alone and is described in `docs/bootstrap.md`. This file is about the web app.
 
@@ -1756,9 +1756,9 @@ What could not be read or tried is no sign: a login or a look that failed neithe
 **It chooses words and hides nothing.** While it is `never_closed`, the finding stays critical, as section "Scheduled checks" of the spec wants. The title is "Public SSH was never closed", with how to close it and without the sentence about a break-in. Other open ports have a line of their own ("Public SSH is open").
 
 - `ssh_listening` leaves out port 22 of the system's own SSH server only while `ssh_public_ports` itself has port 22 open to the internet, open or accepted (`saysPort22` in `saveResults.ts`). What was accepted does not count once the check shows it open to fewer, or its rule closed. When that ends, this finding is there again. On a machine that counts as closed before, both stand side by side, except where one message said both while it was `never_closed` and nothing ended since.
-- **Closed and open again is news, also when the finding could not end in between** (`reopened`): a sign that went from closed to open, a job that closed it since the last check, a new mark, or a machine that was `never_closed` and has only the copy of a confirmed lockdown left, because someone opened it with `fleet-restore-ssh` before any check. The open ports are then told again with the sentence about a break-in.
+- **Closed and open again is news, also when the finding could not end in between** (`reopened`): a sign that went from closed to open, a job that closed it since the last check, a new mark, or a machine that was `never_closed` and has only the copy of a confirmed lockdown left, because someone opened it with `fleet-restore-ssh` before any check. This does not end what the owner accepted (issue 591). The open ports are then told again with the sentence about a break-in.
 - **What the owner accepted stays accepted** until a whole check found nothing of it, as for every check (`forget` in `compare.ts`), or found it open to fewer than everybody (`withoutNarrowed`). Silence from outside alone is not enough while the rules of the machine still let everybody in, or while something could not be tried. Each job that closes public SSH asks for a whole check when it ends.
-- **Only a wider opening is news** (`isNoWider` in `compare.ts`). A port that was open to everybody stays the same finding when a smaller source appears or goes beside that. This happens each time Tailscale stops or starts: its own rules refuse `100.64.0.0/10` elsewhere, so only while it runs does `fleet-audit` name that range too.
+- **Only a wider opening is news** (`isNoWider` in `compare.ts`). A port that was open to everybody stays the same finding when a smaller source appears or goes beside that. This happens each time Tailscale stops or starts: its own rules refuse `100.64.0.0/10` elsewhere, so only while it runs does `fleet-audit` name that range too. A value that was accepted for some sources loses each source that is gone, so that one is news when it returns.
 - What to do is `advice` of the check (`describeAdvice`), made when the page is read and never saved.
 
 **An older `fleet-audit`** does not say everything that Fleet asks. Each check that misses something says so with the same sentence. If the version is the one of Fleet, the check names what is missing instead. For an older one, `audit_program` is the one finding with what to do. It compares the version with the one in `bootstrap/`, and is open only when a check missed something, so a new version alone is no finding.

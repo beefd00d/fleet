@@ -698,6 +698,24 @@ describe('a machine whose openings change', () => {
     value: openTo(['ipv4'], port, source),
   });
 
+  it('is told when one of two accepted addresses was taken away and is let in again', () => {
+    const [first, second] = ['203.0.113.9', '198.51.100.9'].map((source) => openTo(['ipv4'], [5822], source));
+    const state = (...rules: object[]): State => ({
+      ports: [5822],
+      reached: [],
+      openings: { status: 'known', value: rules.flat() },
+    });
+    check(state(first ?? [], second ?? []));
+    accept('ssh_public_ports');
+    database.delete(notification).run();
+    check(state(first ?? []));
+    expect(open()).toEqual([]);
+    expect(bodies()).toEqual([]);
+    check(state(first ?? [], second ?? []));
+    expect(open()).toEqual(['ssh_public_ports']);
+    expect(bodies()).toHaveLength(1);
+  });
+
   it('is told when what was accepted for everybody was narrowed to one address and is open to everybody again', () => {
     check();
     accept('ssh_public_ports');

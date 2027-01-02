@@ -4,7 +4,7 @@
 |---|---|
 | Version | 0.160.0 |
 | Created | 2026-12-29 05:55 CST |
-| Last modified | 2027-01-02 07:29 CST |
+| Last modified | 2027-01-02 07:43 CST |
 
 Found by break-testing the installer and the SSH roles. None of these locks anyone out in a tested case.
 
@@ -411,4 +411,5 @@ Found by break-testing the installer and the SSH roles. None of these locks anyo
 | 599 | Whoever can use Docker on a machine, which is as much as being root, can give any image the name `traefik` and run it as `dokploy-traefik`. Fleet goes by the names that Docker reports, so it then takes the container for Dokploy's proxy. Every other container is known by its name alone, so another image under the same name is not reported either | No message about a foreign program on ports 80 and 443, or on a port that was accepted | Allow only people you trust to use Docker. `docker image inspect` shows the digest of an image |
 | 600 | If you pull the tag of Dokploy's proxy again and it has a new image, Docker reports the running container with an ID instead of `traefik`. Fleet then reports it as a possible break-in | One false alarm | Create the container again with the new image, or press **This is expected** |
 | 601 | "Last checked" on the **Checks** tab is the time of the first check in the list "As expected". If that is one of the hardware checks, which run on their own schedule, the time does not change after **Check now** | An old time, although the machine was just checked | None needed |
-| 602 | If public SSH is open to only some addresses, the message about it is sent again each time Tailscale starts after it was stopped, because the range of the tailnet then appears beside them | One repeated message each time | Accept the finding while Tailscale runs, if it is open on purpose |
+| 602 | If a rule lets in SSH from a range that contains the one of the tailnet but not from everybody, such as `100.0.0.0/8`, the message about it is sent again each time Tailscale starts after it was stopped. `fleet-audit` names the range of the tailnet only while Tailscale runs | One repeated message each time | Use a smaller range in the rule |
+| 603 | After a lockdown that the machine undid, its copy for `fleet-restore-ssh` stays. If another change is undone later, the machine no longer has the record of the first undo, and Fleet takes the copy for that of a confirmed lockdown | One message that someone may have broken in, on a machine that was open all the time | Close public SSH |
