@@ -44,7 +44,7 @@ async function prepareFleet() {
     releases: [
       {
         version: newer,
-        notes: 'Machines can sing now.',
+        notes: 'Machines can sing now.\n\nMachine setup: changed\n',
         address: 'https://github.com/example/fleet/releases/tag/v99.0.0',
         publishedAt: '2026-12-29T10:00:00.000Z',
         changesMachineSetup: true,
@@ -73,6 +73,7 @@ test('updates, connects again after the restart, and says how it went', async ({
     await page.getByRole('link', { name: 'See what changed' }).click();
     await expect(page.getByText('Machines can sing now.')).toBeVisible();
     await expect(page.getByText("Also changes this machine's setup")).toBeVisible();
+    await expect(page.getByText('Machine setup: changed')).toHaveCount(0);
     await expect(page.getByText('git pull && ./bootstrap/install.sh root@<ip>', { exact: true })).toBeVisible();
     await expect(
       page.getByText('git pull && ./bootstrap/install.sh --admin-user <user> root@<Tailscale address>', {
